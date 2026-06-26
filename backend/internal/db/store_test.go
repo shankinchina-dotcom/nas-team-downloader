@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestMigrateIsIdempotentAndCreatesAdmin(t *testing.T) {
@@ -132,5 +133,61 @@ func TestResourceHeadersPersistToQueuedTask(t *testing.T) {
 	}
 	if resource.Headers["Referer"] != "https://www.bilibili.com/video/BV1mWVg6CEd1" {
 		t.Fatalf("headers were not persisted: %+v", resource.Headers)
+	}
+}
+
+func TestDeleteFileRemovesVisibleAsset(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	_, resources, err := store.CreateBatch(ctx, 7, "https://cdn.example.com/demo.mp4", []Resource{{
+		Platform:    "direct",
+		Type:        "video",
+		URL:         "https://cdn.example.com/demo.mp4",
+		Title:       "demo.mp4",
+		Suffix:      ".mp4",
+		ContentType: "video/mp4",
+	}})
+	if err != nil {
+		t.Fatalf("create batch: %v", err)
+	}
+	tasks, err := store.CreateTasks(ctx, 7, []int64{resources[0].ID})
+	if err != nil {
+		t.Fatalf("create tasks: %v", err)
+	}
+	if err := store.CompleteTask(ctx, tasks[0].ID, FileAsset{
+		OwnerID:     7,
+		ResourceID:  resources[0].ID,
+		FileName:    "demo.mp4",
+		FilePath:    filepath.Join(t.TempDir(), "demo.mp4"),
+		SizeBytes:   10,
+		ContentType: "video/mp4",
+		ExpiresAt:   time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("complete task: %v", err)
+	}
+	files, err := store.ListFiles(ctx, User{ID: 7, Role: RoleMember})
+	if err != nil {
+		t.Fatalf("list files: %v", err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("expected 1 file before delete, got %d", len(files))
+	}
+	if err := store.DeleteFile(ctx, User{ID: 7, Role: RoleMember}, files[0].ID); err != nil {
+		t.Fatalf("delete file: %v", err)
+	}
+	files, err = store.ListFiles(ctx, User{ID: 7, Role: RoleMember})
+	if err != nil {
+		t.Fatalf("list files after delete: %v", err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("expected no files after delete, got %d", len(files))
 	}
 }

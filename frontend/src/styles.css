@@ -221,7 +221,17 @@ h2 {
 }
 
 .panel:nth-of-type(5) .row {
-  grid-template-columns: minmax(180px, 1fr) 120px 220px 90px;
+  grid-template-columns: minmax(180px, 1fr) 120px 220px 148px;
+}
+
+.inline-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inline-actions button {
+  min-width: 64px;
 }
 
 .truncate {

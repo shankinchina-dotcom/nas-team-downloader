@@ -52,6 +52,7 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 - Backend: `cd backend && go test ./...`
 - Frontend: `cd frontend && npm run build`
 - Full local smoke: `docker compose -f deploy/docker-compose.yml config`
+- User-facing flows must be verified by clicking the actual UI buttons in a browser before claiming completion. API scripts are useful for diagnosis, but they are not enough for final acceptance of login, parsing, queueing, downloading, deleting, or file-library behavior.
 
 ## Boundaries
 

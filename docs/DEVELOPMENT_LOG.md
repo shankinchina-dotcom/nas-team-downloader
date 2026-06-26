@@ -128,3 +128,44 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - The must-have v1 platform set is now: Douyin, WeChat Channels, Bilibili, Xiaohongshu.
 - Generic page scraping is not considered enough for those platforms. Each needs a platform-specific parser path or an explicit documented blocker.
 - Next implementation priority: Douyin, WeChat Channels, and Xiaohongshu public-link parser tests and parsers.
+
+### Download Button And Delete Capability
+
+- Root cause for "download button has no response":
+  - frontend used a plain `<a href="/api/files/:id/download" target="_blank">`
+  - protected download API requires `Authorization: Bearer ...`
+  - browser navigation from an anchor did not include the token, so the request returned `401`
+- Fixed file downloading:
+  - frontend download action now uses a button to request a short-lived download link
+  - backend signs 2-minute file-scoped download tokens so browsers can stream files normally without loading large videos into memory
+  - backend `Content-Disposition` now includes ASCII fallback and UTF-8 `filename*`
+  - backend sanitizes path separators and Windows/macOS unsafe filename characters for downloads
+- Added file deletion:
+  - new `POST /api/files/:id/delete`
+  - members can delete their own files
+  - admins can delete any file
+  - deletion removes the physical file and the file-library DB record
+
+### Verification Discipline Update
+
+- Added the project rule that user-facing flows must be verified by clicking real UI buttons in a browser.
+- API scripts remain allowed for diagnosis, but they are not final acceptance for login, parsing, queueing, downloading, deleting, or file-library behavior.
+
+### Browser Click Verification
+
+- Changed the local admin password as requested and verified UI login by clicking the login button.
+- Rebuilt Docker Compose locally after the download/delete changes.
+- Verified from the in-app browser:
+  - clicked login with the updated admin password
+  - clicked a file-library `下载` button for a test `demo.mp4`
+  - browser emitted a native download event
+  - clicked the matching `删除` button
+  - file library changed from `4 个文件` to `3 个文件`
+  - `demo.mp4` count changed from 2 to 1
+
+### Mistakes To Avoid Repeating
+
+- Do not treat API smoke tests as acceptance for UI behavior. The previous Bilibili verification proved download completion in the worker but did not prove the file-library download button worked.
+- Do not implement large file download with frontend blob buffering. It can consume too much memory for real videos; use browser-native streaming downloads.
+- When copying SQLite out of Docker for local maintenance, restore `/data` ownership afterward. Copying `app.db` back as root caused `attempt to write a readonly database (8)` until `/data` was chowned back to `app:app`.
+- Do not use broad patch placement for repeated Vue `<section class="panel">` blocks. The first two `data-testid` attempts landed on the wrong panel and wasted verification time.

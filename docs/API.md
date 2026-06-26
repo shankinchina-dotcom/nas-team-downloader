@@ -24,7 +24,19 @@ Authorization: Bearer <token>
 - `POST /api/tasks/:id/start`
 - `POST /api/tasks/:id/cancel`
 - `GET /api/files`
+- `POST /api/files/:id/download-link`
 - `GET /api/files/:id/download`
+- `POST /api/files/:id/delete`
+
+`POST /api/files/:id/download-link` returns a short-lived browser download URL:
+
+```json
+{
+  "url": "/api/files/1/download?downloadToken=..."
+}
+```
+
+Use this URL from a browser button or anchor so large videos stream through the browser download manager instead of being buffered as frontend blobs.
 
 ## Rules
 

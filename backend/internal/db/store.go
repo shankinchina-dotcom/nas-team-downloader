@@ -371,6 +371,24 @@ func (s *Store) GetFile(ctx context.Context, user User, id int64) (FileAsset, er
 	return file, nil
 }
 
+func (s *Store) DeleteFile(ctx context.Context, user User, id int64) error {
+	query := `DELETE FROM file_assets WHERE id = ?`
+	args := []any{id}
+	if user.Role != RoleAdmin {
+		query += ` AND owner_id = ?`
+		args = append(args, user.ID)
+	}
+	res, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	changed, _ := res.RowsAffected()
+	if changed == 0 {
+		return errors.New("file not found")
+	}
+	return nil
+}
+
 func (s *Store) SaveRule(ctx context.Context, version, content string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

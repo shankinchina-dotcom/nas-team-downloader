@@ -1,10 +1,19 @@
 package httpapi
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"nas-downloader/backend/internal/auth"
 	"nas-downloader/backend/internal/config"
@@ -47,7 +56,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/tasks", s.requireAuth(s.handleTasks))
 	mux.HandleFunc("/api/tasks/", s.requireAuth(s.handleTaskAction))
 	mux.HandleFunc("/api/files", s.requireAuth(s.handleFiles))
-	mux.HandleFunc("/api/files/", s.requireAuth(s.handleFileDownload))
+	mux.HandleFunc("/api/files/", s.requireAuth(s.handleFileAction))
 	mux.HandleFunc("/api/rules/check-update", s.requireAuth(s.handleRuleCheck))
 	mux.HandleFunc("/api/rules/update", s.requireAuth(s.handleRuleUpdate))
 	mux.HandleFunc("/", s.handleHealth)
@@ -208,10 +217,40 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, user db.Use
 	writeJSON(w, http.StatusOK, files)
 }
 
-func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user db.User) {
+func (s *Server) handleFileAction(w http.ResponseWriter, r *http.Request, user db.User) {
 	id, action, ok := parseActionPath(r.URL.Path, "/api/files/")
-	if !ok || action != "download" {
+	if !ok {
 		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	switch action {
+	case "download":
+		s.handleFileDownload(w, r, user, id)
+	case "download-link":
+		s.handleFileDownloadLink(w, r, user, id)
+	case "delete":
+		s.handleFileDelete(w, r, user, id)
+	default:
+		writeError(w, http.StatusNotFound, "not found")
+	}
+}
+
+func (s *Server) handleFileDownloadLink(w http.ResponseWriter, r *http.Request, user db.User, id int64) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if _, err := s.store.GetFile(r.Context(), user, id); err != nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	token := s.createDownloadToken(user, id, time.Now().Add(2*time.Minute))
+	writeJSON(w, http.StatusOK, map[string]any{"url": fmt.Sprintf("/api/files/%d/download?downloadToken=%s", id, url.QueryEscape(token))})
+}
+
+func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user db.User, id int64) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	file, err := s.store.GetFile(r.Context(), user, id)
@@ -220,8 +259,29 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	w.Header().Set("Content-Type", file.ContentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+file.FileName+`"`)
+	w.Header().Set("Content-Disposition", downloadContentDisposition(file))
 	http.ServeFile(w, r, file.FilePath)
+}
+
+func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request, user db.User, id int64) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	file, err := s.store.GetFile(r.Context(), user, id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err := os.Remove(file.FilePath); err != nil && !os.IsNotExist(err) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := s.store.DeleteFile(r.Context(), user, id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleRuleCheck(w http.ResponseWriter, r *http.Request, user db.User) {
@@ -254,11 +314,29 @@ func (s *Server) requireAuth(next authHandler) http.HandlerFunc {
 		token := strings.TrimPrefix(header, "Bearer ")
 		user, err := s.sessions.Parse(token)
 		if err != nil {
+			if downloadUser, downloadErr := s.userFromDownloadToken(r); downloadErr == nil {
+				next(w, r, downloadUser)
+				return
+			}
+		}
+		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		next(w, r, user)
 	}
+}
+
+func (s *Server) userFromDownloadToken(r *http.Request) (db.User, error) {
+	id, action, ok := parseActionPath(r.URL.Path, "/api/files/")
+	if !ok || action != "download" {
+		return db.User{}, errors.New("not a file download")
+	}
+	token := r.URL.Query().Get("downloadToken")
+	if token == "" {
+		return db.User{}, errors.New("missing download token")
+	}
+	return s.parseDownloadToken(token, id)
 }
 
 func parseActionPath(rawPath, prefix string) (int64, string, bool) {
@@ -304,4 +382,108 @@ func withCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func downloadContentDisposition(file db.FileAsset) string {
+	name := safeDownloadName(downloadFileName(file))
+	fallback := asciiDownloadFallback(name)
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, fallback, url.PathEscape(name))
+}
+
+func (s *Server) createDownloadToken(user db.User, fileID int64, expires time.Time) string {
+	payload := fmt.Sprintf("%d:%s:%d:%d", user.ID, user.Role, fileID, expires.Unix())
+	signature := s.signDownloadToken(payload)
+	return base64.RawURLEncoding.EncodeToString([]byte(payload + ":" + signature))
+}
+
+func (s *Server) parseDownloadToken(token string, fileID int64) (db.User, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return db.User{}, err
+	}
+	parts := strings.Split(string(raw), ":")
+	if len(parts) != 5 {
+		return db.User{}, errors.New("invalid download token")
+	}
+	payload := strings.Join(parts[:4], ":")
+	if !hmac.Equal([]byte(s.signDownloadToken(payload)), []byte(parts[4])) {
+		return db.User{}, errors.New("invalid download token signature")
+	}
+	id, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return db.User{}, err
+	}
+	tokenFileID, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || tokenFileID != fileID {
+		return db.User{}, errors.New("download token file mismatch")
+	}
+	expires, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		return db.User{}, err
+	}
+	if time.Now().Unix() > expires {
+		return db.User{}, errors.New("download token expired")
+	}
+	return db.User{ID: id, Role: parts[1]}, nil
+}
+
+func (s *Server) signDownloadToken(payload string) string {
+	mac := hmac.New(sha256.New, []byte(s.cfg.SessionSecret+":download"))
+	_, _ = mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func downloadFileName(file db.FileAsset) string {
+	name := strings.TrimSpace(file.FileName)
+	ext := filepath.Ext(name)
+	pathExt := filepath.Ext(file.FilePath)
+	if ext == "" && pathExt != "" {
+		name += pathExt
+	}
+	if name == "" {
+		name = "download"
+		if pathExt != "" {
+			name += pathExt
+		}
+	}
+	return name
+}
+
+func safeDownloadName(name string) string {
+	replacer := strings.NewReplacer(
+		"/", "_",
+		"\\", "_",
+		"<", "_",
+		">", "_",
+		":", "_",
+		`"`, "_",
+		"|", "_",
+		"?", "_",
+		"*", "_",
+	)
+	name = replacer.Replace(name)
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return '_'
+		}
+		return r
+	}, name)
+	name = strings.Trim(name, " ._")
+	if name == "" {
+		return "download"
+	}
+	return name
+}
+
+func asciiDownloadFallback(name string) string {
+	for _, r := range name {
+		if r < 32 || r > 126 {
+			ext := filepath.Ext(name)
+			if ext == "" {
+				return "download"
+			}
+			return "download" + ext
+		}
+	}
+	return name
 }

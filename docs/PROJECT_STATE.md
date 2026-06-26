@@ -32,7 +32,7 @@ NAS Team Resource Downloader is a small-team Web platform deployed on a NAS. Tea
 - Download worker supports queued tasks, progress, file persistence, retention expiry timestamps, and running-task cancellation.
 - Download worker passes persisted per-resource HTTP headers to platform downloads.
 - HTTP API covers auth, invites, parsing, batch creation, tasks, files, and rule checks/updates.
-- Vue frontend covers login/register, link parsing, batch queueing, task table, file library, invites, and rule status.
+- Vue frontend covers login/register, link parsing, batch queueing, task table, file library download/delete buttons, invites, and rule status.
 - Docker Compose and NAS deployment docs exist.
 - Mac Docker Desktop was started and the first Compose build/start completed locally.
 - A local smoke test confirmed admin login, direct media parsing, queued download, file persistence, and file download.
@@ -40,6 +40,7 @@ NAS Team Resource Downloader is a small-team Web platform deployed on a NAS. Tea
 - Docker image was rebuilt after the empty-list fix; member isolation smoke confirmed new members receive `[]` for `/api/tasks` and `/api/files`.
 - Rebuilt Docker smoke confirmed direct media parsing, queued download, file persistence, and file download via `http://host.docker.internal:10001/demo.mp4`.
 - Bilibili smoke confirmed `https://www.bilibili.com/video/BV1mWVg6CEd1` parses to one `bilibili/video` resource, downloads to completion, and no longer produces Bilibili image tasks.
+- User-facing browser verification must click the actual UI buttons for acceptance. API-only smoke is diagnostic and cannot be the final proof for download/delete/login flows.
 
 ## Handoff Notes
 

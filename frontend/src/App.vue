@@ -115,8 +115,50 @@ async function updateRules() {
   ruleStatus.value = `已更新到 ${res.remoteVersion}`
 }
 
-function downloadURL(file: FileAsset) {
-  return `/api/files/${file.id}/download`
+async function downloadFile(file: FileAsset) {
+  message.value = ''
+  try {
+    const res = await api<{ url: string }>(`/api/files/${file.id}/download-link`, { method: 'POST', body: '{}' })
+    const link = document.createElement('a')
+    link.href = res.url
+    link.download = safeDownloadName(file)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (err) {
+    message.value = errorMessage(err)
+  }
+}
+
+async function deleteFile(file: FileAsset) {
+  message.value = ''
+  try {
+    await api(`/api/files/${file.id}/delete`, { method: 'POST', body: '{}' })
+    await refresh()
+  } catch (err) {
+    message.value = errorMessage(err)
+  }
+}
+
+function safeDownloadName(file: FileAsset) {
+  const withExt = ensureFileExtension(file.fileName || 'download', file.contentType)
+  const safe = withExt.replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, '_').replace(/[ ._]+$/g, '')
+  return safe || 'download'
+}
+
+function ensureFileExtension(name: string, contentType: string) {
+  if (/\.[A-Za-z0-9]{1,8}$/.test(name)) return name
+  const extensions: Record<string, string> = {
+    'video/mp4': '.mp4',
+    'video/webm': '.webm',
+    'video/quicktime': '.mov',
+    'audio/mpeg': '.mp3',
+    'audio/mp4': '.m4a',
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'application/vnd.apple.mpegurl': '.m3u8'
+  }
+  return name + (extensions[contentType] || '')
 }
 
 function formatBytes(value: number) {
@@ -236,18 +278,21 @@ function errorMessage(err: unknown) {
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-testid="files-section">
         <div class="panel-title">
           <h2>文件库</h2>
           <span>{{ files.length }} 个文件</span>
         </div>
         <div class="table">
-          <div class="row head"><span>文件</span><span>大小</span><span>过期时间</span><span>下载</span></div>
+          <div class="row head"><span>文件</span><span>大小</span><span>过期时间</span><span>操作</span></div>
           <div v-for="file in files" :key="file.id" class="row">
             <span>{{ file.fileName }}</span>
             <span>{{ formatBytes(file.sizeBytes) }}</span>
             <span>{{ new Date(file.expiresAt).toLocaleString() }}</span>
-            <span><a :href="downloadURL(file)" target="_blank">下载</a></span>
+            <span class="inline-actions">
+              <button data-testid="file-download" @click="downloadFile(file)">下载</button>
+              <button data-testid="file-delete" @click="deleteFile(file)">删除</button>
+            </span>
           </div>
         </div>
       </section>
