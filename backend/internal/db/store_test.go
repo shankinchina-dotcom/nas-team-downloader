@@ -95,3 +95,42 @@ func TestEmptyListsReturnNonNilSlices(t *testing.T) {
 		t.Fatal("expected empty files slice, got nil")
 	}
 }
+
+func TestResourceHeadersPersistToQueuedTask(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	_, resources, err := store.CreateBatch(ctx, 7, "https://www.bilibili.com/video/BV1mWVg6CEd1", []Resource{{
+		Platform:    "bilibili",
+		Type:        "video",
+		URL:         "https://upos.example.com/video.mp4",
+		Title:       "demo",
+		Suffix:      ".mp4",
+		ContentType: "video/mp4",
+		Headers: map[string]string{
+			"Referer":    "https://www.bilibili.com/video/BV1mWVg6CEd1",
+			"User-Agent": "Mozilla/5.0",
+		},
+	}})
+	if err != nil {
+		t.Fatalf("create batch: %v", err)
+	}
+	if _, err := store.CreateTasks(ctx, 7, []int64{resources[0].ID}); err != nil {
+		t.Fatalf("create tasks: %v", err)
+	}
+
+	_, resource, err := store.NextQueuedTask(ctx)
+	if err != nil {
+		t.Fatalf("next queued task: %v", err)
+	}
+	if resource.Headers["Referer"] != "https://www.bilibili.com/video/BV1mWVg6CEd1" {
+		t.Fatalf("headers were not persisted: %+v", resource.Headers)
+	}
+}

@@ -87,6 +87,7 @@ func (m *Manager) runOne(ctx context.Context) {
 	result, err := m.downloader.Download(taskCtx, Request{
 		URL:      resource.URL,
 		FilePath: target,
+		Headers:  resource.Headers,
 		OnProgress: func(progress Progress) {
 			_ = m.store.UpdateTaskProgress(ctx, task.ID, progress.Percent)
 		},

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,6 +71,64 @@ func TestParsePublicPageFindsMedia(t *testing.T) {
 	}
 }
 
+func TestParseBilibiliVideoUsesPlayURL(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x/web-interface/view":
+			if r.URL.Query().Get("bvid") != "BV1mWVg6CEd1" {
+				t.Fatalf("unexpected bvid query: %s", r.URL.RawQuery)
+			}
+			writeJSONForTest(t, w, map[string]any{
+				"code": 0,
+				"data": map[string]any{
+					"cid":   38714476230,
+					"title": "影视二创/口播剪辑：AI粗剪全包了！",
+				},
+			})
+		case "/x/player/playurl":
+			if r.URL.Query().Get("bvid") != "BV1mWVg6CEd1" || r.URL.Query().Get("cid") != "38714476230" {
+				t.Fatalf("unexpected playurl query: %s", r.URL.RawQuery)
+			}
+			writeJSONForTest(t, w, map[string]any{
+				"code": 0,
+				"data": map[string]any{
+					"durl": []map[string]any{{
+						"url":  "https://upos.example.com/video.mp4",
+						"size": 15594904,
+					}},
+				},
+			})
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer api.Close()
+
+	svc := NewService(stubRules{})
+	svc.bilibiliAPIBase = api.URL
+
+	resources, err := svc.Parse(context.Background(), []string{"https://www.bilibili.com/video/BV1mWVg6CEd1"})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(resources) != 1 {
+		t.Fatalf("expected 1 resource, got %d: %+v", len(resources), resources)
+	}
+	got := resources[0]
+	if got.Platform != "bilibili" || got.Type != "video" || got.URL != "https://upos.example.com/video.mp4" {
+		t.Fatalf("unexpected resource: %+v", got)
+	}
+	if got.Title != "影视二创/口播剪辑：AI粗剪全包了！" || got.Suffix != ".mp4" || got.ContentType != "video/mp4" || got.SizeBytes != 15594904 {
+		t.Fatalf("unexpected metadata: %+v", got)
+	}
+	if got.Headers["Referer"] != "https://www.bilibili.com/video/BV1mWVg6CEd1" {
+		t.Fatalf("missing referer header: %+v", got.Headers)
+	}
+	if got.Headers["User-Agent"] == "" {
+		t.Fatalf("missing user agent header: %+v", got.Headers)
+	}
+}
+
 func TestPlatformDetectionFromRules(t *testing.T) {
 	svc := NewService(stubRules{})
 	resources, err := svc.Parse(context.Background(), []string{"https://www.bilibili.com/video/BV123"})
@@ -81,5 +140,13 @@ func TestPlatformDetectionFromRules(t *testing.T) {
 	}
 	if resources[0].Platform != "bilibili" || resources[0].Type != "page" {
 		t.Fatalf("unexpected resource: %+v", resources[0])
+	}
+}
+
+func writeJSONForTest(t *testing.T, w http.ResponseWriter, value any) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		t.Fatalf("write json: %v", err)
 	}
 }

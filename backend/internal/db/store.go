@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -67,6 +68,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 			suffix TEXT NOT NULL,
 			content_type TEXT NOT NULL,
 			size_bytes INTEGER NOT NULL DEFAULT 0,
+			headers_json TEXT NOT NULL DEFAULT '{}',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY(owner_id) REFERENCES users(id),
 			FOREIGN KEY(batch_id) REFERENCES parse_batches(id)
@@ -117,7 +119,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return s.ensureColumn(ctx, "resources", "headers_json", `ALTER TABLE resources ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'`)
 }
 
 func (s *Store) EnsureAdmin(ctx context.Context, password string) error {
@@ -212,8 +214,12 @@ func (s *Store) CreateBatch(ctx context.Context, ownerID int64, rawInput string,
 	batchID, _ := res.LastInsertId()
 	created := make([]Resource, 0, len(resources))
 	for _, item := range resources {
-		row, err := tx.ExecContext(ctx, `INSERT INTO resources (owner_id, batch_id, platform, type, url, title, suffix, content_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			ownerID, batchID, item.Platform, item.Type, item.URL, item.Title, item.Suffix, item.ContentType, item.SizeBytes)
+		headers, err := encodeHeaders(item.Headers)
+		if err != nil {
+			return ParseBatch{}, nil, err
+		}
+		row, err := tx.ExecContext(ctx, `INSERT INTO resources (owner_id, batch_id, platform, type, url, title, suffix, content_type, size_bytes, headers_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ownerID, batchID, item.Platform, item.Type, item.URL, item.Title, item.Suffix, item.ContentType, item.SizeBytes, headers)
 		if err != nil {
 			return ParseBatch{}, nil, err
 		}
@@ -257,9 +263,13 @@ func (s *Store) NextQueuedTask(ctx context.Context) (DownloadTask, Resource, err
 		return DownloadTask{}, Resource{}, err
 	}
 	var resource Resource
-	err = tx.QueryRowContext(ctx, `SELECT id, owner_id, batch_id, platform, type, url, title, suffix, content_type, size_bytes, created_at FROM resources WHERE id = ?`, task.ResourceID).
-		Scan(&resource.ID, &resource.OwnerID, &resource.BatchID, &resource.Platform, &resource.Type, &resource.URL, &resource.Title, &resource.Suffix, &resource.ContentType, &resource.SizeBytes, &resource.CreatedAt)
+	var headersJSON string
+	err = tx.QueryRowContext(ctx, `SELECT id, owner_id, batch_id, platform, type, url, title, suffix, content_type, size_bytes, headers_json, created_at FROM resources WHERE id = ?`, task.ResourceID).
+		Scan(&resource.ID, &resource.OwnerID, &resource.BatchID, &resource.Platform, &resource.Type, &resource.URL, &resource.Title, &resource.Suffix, &resource.ContentType, &resource.SizeBytes, &headersJSON, &resource.CreatedAt)
 	if err != nil {
+		return DownloadTask{}, Resource{}, err
+	}
+	if resource.Headers, err = decodeHeaders(headersJSON); err != nil {
 		return DownloadTask{}, Resource{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -416,4 +426,55 @@ func (s *Store) CancelTask(ctx context.Context, user User, id int64) error {
 		return fmt.Errorf("task not found or cannot be canceled")
 	}
 	return nil
+}
+
+func (s *Store) ensureColumn(ctx context.Context, table, column, alter string) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return rows.Err()
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, alter)
+	return err
+}
+
+func encodeHeaders(headers map[string]string) (string, error) {
+	if len(headers) == 0 {
+		return "{}", nil
+	}
+	data, err := json.Marshal(headers)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func decodeHeaders(value string) (map[string]string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	headers := map[string]string{}
+	if err := json.Unmarshal([]byte(value), &headers); err != nil {
+		return nil, err
+	}
+	if len(headers) == 0 {
+		return nil, nil
+	}
+	return headers, nil
 }

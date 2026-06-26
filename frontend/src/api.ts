@@ -13,6 +13,7 @@ export interface Resource {
   suffix: string
   contentType: string
   sizeBytes: number
+  headers?: Record<string, string>
 }
 
 export interface Task {

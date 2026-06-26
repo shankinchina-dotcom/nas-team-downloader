@@ -97,3 +97,34 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 
 - Commit and push this verification update.
 - Then proceed to NAS deployment planning or parser fixture tests for real public sample links.
+
+### Bilibili Parser Fix
+
+- Reproduced the Bilibili issue reported from the UI: generic HTML media extraction was returning Bilibili page images instead of the actual video.
+- Added a Bilibili-specific parser path:
+  - extracts `BV` IDs from public Bilibili video URLs
+  - calls Bilibili public `view` API for `cid` and title
+  - calls Bilibili public `playurl` API with `fnval=0` to get a single MP4 `durl`
+  - returns one `bilibili/video` resource instead of page image resources
+- Added per-resource download headers and persisted them through SQLite:
+  - `headers_json` column on `resources`
+  - backward-compatible migration for existing SQLite databases
+  - queue worker passes stored headers to the HTTP downloader
+- Confirmed that the real sample `https://www.bilibili.com/video/BV1mWVg6CEd1` can fetch the first 2KB with `206 video/mp4` when using the stored headers.
+
+### Bilibili Verification
+
+- Ran `cd backend && GOMODCACHE=/private/tmp/go-mod-cache GOCACHE=/private/tmp/go-build-cache /private/tmp/go/bin/go test ./...`: passed.
+- Ran `cd frontend && npm run build`: passed.
+- Ran `/Applications/Docker.app/Contents/Resources/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build`: passed.
+- Ran local API smoke through `http://localhost:8088`:
+  - admin login passed
+  - Bilibili parse returned exactly one resource: `platform=bilibili`, `type=video`, `contentType=video/mp4`, `sizeBytes=15594904`
+  - batch creation produced one task
+  - task `#6` completed with status `done` and progress `100`
+
+### Platform Priority Correction
+
+- The must-have v1 platform set is now: Douyin, WeChat Channels, Bilibili, Xiaohongshu.
+- Generic page scraping is not considered enough for those platforms. Each needs a platform-specific parser path or an explicit documented blocker.
+- Next implementation priority: Douyin, WeChat Channels, and Xiaohongshu public-link parser tests and parsers.

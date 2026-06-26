@@ -138,6 +138,7 @@ func (s *Server) handleCreateBatch(w http.ResponseWriter, r *http.Request, user 
 		resources = append(resources, db.Resource{
 			Platform: item.Platform, Type: item.Type, URL: item.URL, Title: item.Title,
 			Suffix: item.Suffix, ContentType: item.ContentType, SizeBytes: item.SizeBytes,
+			Headers: item.Headers,
 		})
 	}
 	usedBytes, err := s.store.UserStorageBytes(r.Context(), user.ID)

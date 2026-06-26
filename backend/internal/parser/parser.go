@@ -2,12 +2,14 @@ package parser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,18 +28,20 @@ type PlatformRule struct {
 }
 
 type Resource struct {
-	Platform    string `json:"platform"`
-	Type        string `json:"type"`
-	URL         string `json:"url"`
-	Title       string `json:"title"`
-	Suffix      string `json:"suffix"`
-	ContentType string `json:"contentType"`
-	SizeBytes   int64  `json:"sizeBytes"`
+	Platform    string            `json:"platform"`
+	Type        string            `json:"type"`
+	URL         string            `json:"url"`
+	Title       string            `json:"title"`
+	Suffix      string            `json:"suffix"`
+	ContentType string            `json:"contentType"`
+	SizeBytes   int64             `json:"sizeBytes"`
+	Headers     map[string]string `json:"headers,omitempty"`
 }
 
 type Service struct {
-	rules  RuleProvider
-	client *http.Client
+	rules           RuleProvider
+	client          *http.Client
+	bilibiliAPIBase string
 }
 
 func NewService(rules RuleProvider) *Service {
@@ -46,6 +50,7 @@ func NewService(rules RuleProvider) *Service {
 		client: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		bilibiliAPIBase: "https://api.bilibili.com",
 	}
 }
 
@@ -72,6 +77,24 @@ func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, err
 			}
 			continue
 		}
+		if detectPlatform(parsed.Host, rules) == "bilibili" {
+			items, err := s.parseBilibili(ctx, parsed)
+			if err == nil {
+				for _, item := range items {
+					if !seen[item.URL] {
+						seen[item.URL] = true
+						resources = append(resources, item)
+					}
+				}
+				continue
+			}
+			candidate := Resource{Platform: "bilibili", Type: "page", URL: link, Title: parsed.Host, Suffix: "", ContentType: "text/html"}
+			if !seen[candidate.URL] {
+				seen[candidate.URL] = true
+				resources = append(resources, candidate)
+			}
+			continue
+		}
 		pageResources, err := s.parsePage(ctx, parsed, rules)
 		if err != nil {
 			platform := detectPlatform(parsed.Host, rules)
@@ -93,6 +116,75 @@ func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, err
 		return nil, errors.New("no supported resources found")
 	}
 	return resources, nil
+}
+
+func (s *Service) parseBilibili(ctx context.Context, pageURL *url.URL) ([]Resource, error) {
+	bvid := extractBVID(pageURL.String())
+	if bvid == "" {
+		return nil, errors.New("bilibili bvid not found")
+	}
+	viewURL := s.bilibiliAPIBase + "/x/web-interface/view?bvid=" + url.QueryEscape(bvid)
+	var view struct {
+		Code int `json:"code"`
+		Data struct {
+			CID   int64  `json:"cid"`
+			Title string `json:"title"`
+		} `json:"data"`
+		Message string `json:"message"`
+	}
+	if err := s.getJSON(ctx, viewURL, "", &view); err != nil {
+		return nil, err
+	}
+	if view.Code != 0 || view.Data.CID == 0 {
+		return nil, errors.New(firstNonEmpty(view.Message, "bilibili view request failed"))
+	}
+	referer := "https://www.bilibili.com/video/" + bvid
+	playURL := s.bilibiliAPIBase + "/x/player/playurl?bvid=" + url.QueryEscape(bvid) + "&cid=" + strconv.FormatInt(view.Data.CID, 10) + "&qn=80&fnval=0&fourk=1"
+	var play struct {
+		Code int `json:"code"`
+		Data struct {
+			DURL []struct {
+				URL  string `json:"url"`
+				Size int64  `json:"size"`
+			} `json:"durl"`
+		} `json:"data"`
+		Message string `json:"message"`
+	}
+	if err := s.getJSON(ctx, playURL, referer, &play); err != nil {
+		return nil, err
+	}
+	if play.Code != 0 || len(play.Data.DURL) == 0 || play.Data.DURL[0].URL == "" {
+		return nil, errors.New(firstNonEmpty(play.Message, "bilibili playurl not found"))
+	}
+	return []Resource{{
+		Platform:    "bilibili",
+		Type:        "video",
+		URL:         play.Data.DURL[0].URL,
+		Title:       view.Data.Title,
+		Suffix:      ".mp4",
+		ContentType: "video/mp4",
+		SizeBytes:   play.Data.DURL[0].Size,
+		Headers:     bilibiliHeaders(referer),
+	}}, nil
+}
+
+func (s *Service) getJSON(ctx context.Context, endpoint, referer string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	for key, value := range bilibiliHeaders(referer) {
+		req.Header.Set(key, value)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return errors.New("bilibili api request failed")
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(dst)
 }
 
 func (s *Service) parsePage(ctx context.Context, pageURL *url.URL, rules RuleSet) ([]Resource, error) {
@@ -169,6 +261,7 @@ func detectPlatform(host string, rules RuleSet) string {
 
 var mediaLinkPattern = regexp.MustCompile(`(?i)(?:src|href|url)\s*=\s*["']([^"']+\.(?:mp4|mov|webm|flv|m3u8|mp3|m4a|jpg|jpeg|png|webp|gif|avif)(?:\?[^"']*)?)["']|https?://[^\s"'<>]+?\.(?:mp4|mov|webm|flv|m3u8|mp3|m4a|jpg|jpeg|png|webp|gif|avif)(?:\?[^\s"'<>]*)?`)
 var titlePattern = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+var bvidPattern = regexp.MustCompile(`(?i)BV[0-9A-Za-z]{10}`)
 
 func extractMediaLinks(body string) []string {
 	matches := mediaLinkPattern.FindAllStringSubmatch(body, -1)
@@ -207,4 +300,33 @@ func htmlUnescape(value string) string {
 func stripTags(value string) string {
 	tag := regexp.MustCompile(`<[^>]*>`)
 	return tag.ReplaceAllString(value, "")
+}
+
+func extractBVID(value string) string {
+	match := bvidPattern.FindString(value)
+	if match == "" {
+		return ""
+	}
+	return match
+}
+
+func bilibiliHeaders(referer string) map[string]string {
+	headers := map[string]string{
+		"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+		"Accept":     "*/*",
+	}
+	if referer != "" {
+		headers["Referer"] = referer
+		headers["Origin"] = "https://www.bilibili.com"
+	}
+	return headers
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }

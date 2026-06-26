@@ -32,17 +32,18 @@ type Invite struct {
 }
 
 type Resource struct {
-	ID          int64     `json:"id"`
-	OwnerID     int64     `json:"ownerId"`
-	BatchID     int64     `json:"batchId"`
-	Platform    string    `json:"platform"`
-	Type        string    `json:"type"`
-	URL         string    `json:"url"`
-	Title       string    `json:"title"`
-	Suffix      string    `json:"suffix"`
-	ContentType string    `json:"contentType"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID          int64             `json:"id"`
+	OwnerID     int64             `json:"ownerId"`
+	BatchID     int64             `json:"batchId"`
+	Platform    string            `json:"platform"`
+	Type        string            `json:"type"`
+	URL         string            `json:"url"`
+	Title       string            `json:"title"`
+	Suffix      string            `json:"suffix"`
+	ContentType string            `json:"contentType"`
+	SizeBytes   int64             `json:"sizeBytes"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
 }
 
 type ParseBatch struct {
