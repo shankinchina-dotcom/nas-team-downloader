@@ -1,0 +1,42 @@
+# Project State
+
+## Product
+
+NAS Team Resource Downloader is a small-team Web platform deployed on a NAS. Team members sign in through a public domain, paste public resource links, and let the NAS parse, download, manage, and serve downloaded files.
+
+## Current Architecture
+
+- Backend: Go HTTP API under `backend/`.
+- Database: SQLite stored under runtime `data/`.
+- Files: downloaded files stored under runtime `data/downloads` or configured `DOWNLOAD_DIR`.
+- Frontend: Vue management console under `frontend/`.
+- Deployment: Docker Compose under `deploy/`.
+- Development machine: Mac PC.
+- Target runtime: NAS used as a server.
+
+## Current Scope
+
+- Public links only.
+- Priority platforms: Douyin, WeChat Channels, Xiaohongshu, WeChat public articles, Bilibili.
+- Direct media links and public HTML/media extraction are v1 baseline.
+- Login-only/private/QR/slider/app-only capture flows are out of scope.
+
+## Current Implementation Status
+
+- Project rules and base directories exist.
+- Backend module and server entrypoint exist.
+- SQLite schema, users, invites, resources, tasks, files, and parser rule persistence exist.
+- Link parser supports direct media links, m3u8 links, public page media extraction, and platform detection from built-in rules.
+- Download worker supports queued tasks, progress, file persistence, retention expiry timestamps, and running-task cancellation.
+- HTTP API covers auth, invites, parsing, batch creation, tasks, files, and rule checks/updates.
+- Vue frontend covers login/register, link parsing, batch queueing, task table, file library, invites, and rule status.
+- Docker Compose and NAS deployment docs exist.
+
+## Handoff Notes
+
+- This workspace may not be a git repository yet.
+- Do not assume GitHub remote exists.
+- Do not push, deploy, or publish without explicit owner approval.
+- Go is not installed globally in the local Codex environment. A temporary Go 1.23.2 toolchain was downloaded to `/private/tmp/go` for formatting and tests.
+- Optimize deployment docs for NAS Docker Compose, but keep local Mac development commands separate.
+- Docker is not installed on the Mac development machine, so Compose config could not be verified locally.

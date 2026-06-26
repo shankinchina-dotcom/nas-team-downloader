@@ -1,0 +1,43 @@
+# Development Log
+
+## 2026-06-26
+
+### Summary
+
+- Planned NAS team resource downloader based on `putyy/res-downloader` ideas.
+- Decided not to keep Wails desktop shell or local MITM proxy as the v1 path.
+- Selected server Web platform for NAS deployment with external reverse proxy handling HTTPS/domain.
+- Added project rules, `.gitignore`, backend module skeleton, server entrypoint, config, initial SQLite store, and core tests.
+- Added cross-AI handoff requirement so Claude, DeepSeek, Codex, or another worker can resume from project docs.
+
+### Decisions
+
+- Team access: admin password plus invite codes.
+- Task visibility: members see their own tasks; admin sees all.
+- Storage policy: default 50GB per user, 30-day retention.
+- Parser rules: maintain our own versioned rule/update flow; upstream `res-downloader` proxy plugin updates cannot be reused automatically.
+- GitHub will become the source of truth for cross-tool collaboration after the owner explicitly asks to initialize/connect/push.
+- Development happens on a Mac PC; production deployment target is a NAS treated as the server.
+
+### Verification
+
+- Downloaded temporary Go 1.23.2 to `/private/tmp/go`; no global Go install was performed.
+- Ran `cd backend && GOMODCACHE=/private/tmp/go-mod-cache GOCACHE=/private/tmp/go-build-cache /private/tmp/go/bin/go test ./...`: passed.
+- Ran `cd frontend && npm run build`: passed.
+- Attempted `docker compose -f deploy/docker-compose.yml config`: blocked because `docker` is not installed on the Mac development machine.
+
+### Next Steps
+
+- On a machine with Docker, run `docker compose --env-file deploy/.env -f deploy/docker-compose.yml config`.
+- On NAS, test full deployment with a real bind mount and reverse proxy.
+- Add parser fixture tests for real public sample links before expanding platform-specific parsing.
+- Initialize/connect GitHub only after explicit owner approval.
+
+### Implemented Modules
+
+- `backend/internal/db`: SQLite schema, auth, invites, resources, tasks, file assets, parser rule persistence.
+- `backend/internal/parser`: direct media parsing, m3u8 parsing, public page media extraction, platform rule detection.
+- `backend/internal/download`: HTTP downloader, worker queue, progress, cancellation.
+- `backend/internal/httpapi`: API routes for auth, invites, parsing, batch creation, tasks, files, and rules.
+- `frontend/src`: single-page management console.
+- `deploy`: Dockerfiles, Nginx config, Docker Compose, env example.

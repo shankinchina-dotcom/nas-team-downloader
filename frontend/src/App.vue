@@ -1,0 +1,256 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { api, clearToken, FileAsset, Resource, setToken, Task, User } from './api'
+
+const user = ref<User | null>(null)
+const username = ref('admin')
+const password = ref('admin123456')
+const invite = ref('')
+const authMode = ref<'login' | 'register'>('login')
+const links = ref('')
+const resources = ref<Resource[]>([])
+const tasks = ref<Task[]>([])
+const files = ref<FileAsset[]>([])
+const message = ref('')
+const busy = ref(false)
+const inviteCode = ref('')
+const ruleStatus = ref('')
+
+const isAdmin = computed(() => user.value?.role === 'admin')
+
+onMounted(() => {
+  void refresh()
+})
+
+async function login() {
+  busy.value = true
+  message.value = ''
+  try {
+    const path = authMode.value === 'login' ? '/api/auth/login' : '/api/auth/register'
+    const body = authMode.value === 'login'
+      ? { username: username.value, password: password.value }
+      : { username: username.value, password: password.value, invite: invite.value }
+    const res = await api<{ token: string; user: User }>(path, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    })
+    setToken(res.token)
+    user.value = res.user
+    await refresh()
+  } catch (err) {
+    message.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+function logout() {
+  clearToken()
+  user.value = null
+  resources.value = []
+  tasks.value = []
+  files.value = []
+}
+
+async function parseLinks() {
+  busy.value = true
+  message.value = ''
+  try {
+    const input = links.value.split('\n').map(item => item.trim()).filter(Boolean)
+    resources.value = await api<Resource[]>('/api/links/parse', {
+      method: 'POST',
+      body: JSON.stringify({ links: input })
+    })
+  } catch (err) {
+    message.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function createBatch() {
+  busy.value = true
+  message.value = ''
+  try {
+    await api('/api/batches', {
+      method: 'POST',
+      body: JSON.stringify({ rawInput: links.value, resources: resources.value })
+    })
+    resources.value = []
+    links.value = ''
+    await refresh()
+  } catch (err) {
+    message.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function refresh() {
+  try {
+    tasks.value = await api<Task[]>('/api/tasks')
+    files.value = await api<FileAsset[]>('/api/files')
+  } catch {
+    // Ignore unauthenticated startup refresh.
+  }
+}
+
+async function cancelTask(task: Task) {
+  await api(`/api/tasks/${task.id}/cancel`, { method: 'POST', body: '{}' })
+  await refresh()
+}
+
+async function createInvite() {
+  const res = await api<{ code: string }>('/api/invites', { method: 'POST', body: '{}' })
+  inviteCode.value = res.code
+}
+
+async function checkRules() {
+  const res = await api<{ currentVersion: string; remoteVersion: string; hasUpdate: boolean }>('/api/rules/check-update', { method: 'POST', body: '{}' })
+  ruleStatus.value = res.hasUpdate ? `发现新规则 ${res.remoteVersion}` : `规则已是最新 ${res.currentVersion}`
+}
+
+async function updateRules() {
+  const res = await api<{ remoteVersion: string }>('/api/rules/update', { method: 'POST', body: '{}' })
+  ruleStatus.value = `已更新到 ${res.remoteVersion}`
+}
+
+function downloadURL(file: FileAsset) {
+  return `/api/files/${file.id}/download`
+}
+
+function formatBytes(value: number) {
+  if (!value) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let size = value
+  let index = 0
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024
+    index++
+  }
+  return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`
+}
+
+function errorMessage(err: unknown) {
+  return err instanceof Error ? err.message : String(err)
+}
+</script>
+
+<template>
+  <main class="shell">
+    <section class="topbar">
+      <div>
+        <p class="eyebrow">NAS Resource Console</p>
+        <h1>团队资源下载管理台</h1>
+      </div>
+      <div v-if="user" class="account">
+        <span>{{ user.username }} · {{ user.role }}</span>
+        <button @click="logout">退出</button>
+      </div>
+    </section>
+
+    <section v-if="!user" class="auth-panel">
+      <div class="panel intro">
+        <p class="eyebrow">Private NAS</p>
+        <h2>登录后提交公开视频链接，由 NAS 解析并下载。</h2>
+      </div>
+      <form class="panel form" @submit.prevent="login">
+        <div class="segmented">
+          <button type="button" :class="{ active: authMode === 'login' }" @click="authMode = 'login'">登录</button>
+          <button type="button" :class="{ active: authMode === 'register' }" @click="authMode = 'register'">邀请码注册</button>
+        </div>
+        <label>用户名<input v-model="username" autocomplete="username"></label>
+        <label>密码<input v-model="password" type="password" autocomplete="current-password"></label>
+        <label v-if="authMode === 'register'">邀请码<input v-model="invite"></label>
+        <button class="primary" :disabled="busy">{{ busy ? '处理中' : '进入控制台' }}</button>
+        <p v-if="message" class="error">{{ message }}</p>
+      </form>
+    </section>
+
+    <template v-else>
+      <section class="stats">
+        <div class="stat"><span>解析候选</span><strong>{{ resources.length }}</strong></div>
+        <div class="stat"><span>任务数</span><strong>{{ tasks.length }}</strong></div>
+        <div class="stat"><span>文件数</span><strong>{{ files.length }}</strong></div>
+        <div class="stat"><span>运行中</span><strong>{{ tasks.filter(t => t.status === 'running').length }}</strong></div>
+      </section>
+
+      <section class="grid">
+        <div class="panel command">
+          <div class="panel-title">
+            <h2>链接解析</h2>
+            <button @click="refresh">刷新</button>
+          </div>
+          <textarea v-model="links" placeholder="每行一个公开视频链接、m3u8 或媒体直链"></textarea>
+          <div class="actions">
+            <button class="primary" :disabled="busy || !links.trim()" @click="parseLinks">自动识别</button>
+            <button :disabled="busy || resources.length === 0" @click="createBatch">加入下载队列</button>
+          </div>
+          <p v-if="message" class="error">{{ message }}</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">
+            <h2>规则状态</h2>
+            <span>{{ ruleStatus || '未检查' }}</span>
+          </div>
+          <div class="actions">
+            <button @click="checkRules">检查规则</button>
+            <button v-if="isAdmin" @click="updateRules">更新规则</button>
+            <button v-if="isAdmin" @click="createInvite">生成邀请码</button>
+          </div>
+          <p v-if="inviteCode" class="invite">邀请码：{{ inviteCode }}</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          <h2>解析结果</h2>
+          <span>{{ resources.length }} 条</span>
+        </div>
+        <div class="table">
+          <div class="row head"><span>平台</span><span>类型</span><span>标题</span><span>链接</span></div>
+          <div v-for="item in resources" :key="item.url" class="row">
+            <span>{{ item.platform }}</span>
+            <span>{{ item.type }}</span>
+            <span>{{ item.title || '-' }}</span>
+            <span class="truncate">{{ item.url }}</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          <h2>下载任务</h2>
+          <span>{{ tasks.length }} 条</span>
+        </div>
+        <div class="table">
+          <div class="row head"><span>ID</span><span>状态</span><span>进度</span><span>错误</span><span>操作</span></div>
+          <div v-for="task in tasks" :key="task.id" class="row">
+            <span>#{{ task.id }}</span>
+            <span>{{ task.status }}</span>
+            <span>{{ task.progress }}%</span>
+            <span class="truncate">{{ task.error || '-' }}</span>
+            <span><button v-if="['queued','running'].includes(task.status)" @click="cancelTask(task)">取消</button></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          <h2>文件库</h2>
+          <span>{{ files.length }} 个文件</span>
+        </div>
+        <div class="table">
+          <div class="row head"><span>文件</span><span>大小</span><span>过期时间</span><span>下载</span></div>
+          <div v-for="file in files" :key="file.id" class="row">
+            <span>{{ file.fileName }}</span>
+            <span>{{ formatBytes(file.sizeBytes) }}</span>
+            <span>{{ new Date(file.expiresAt).toLocaleString() }}</span>
+            <span><a :href="downloadURL(file)" target="_blank">下载</a></span>
+          </div>
+        </div>
+      </section>
+    </template>
+  </main>
+</template>

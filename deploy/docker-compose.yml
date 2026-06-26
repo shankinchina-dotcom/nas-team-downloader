@@ -1,0 +1,36 @@
+services:
+  backend:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    environment:
+      LISTEN_ADDR: 0.0.0.0:8080
+      DATA_DIR: /data
+      DOWNLOAD_DIR: /data/downloads
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123456}
+      SESSION_SECRET: ${SESSION_SECRET:-change-this-secret}
+      RULE_UPDATE_URL: ${RULE_UPDATE_URL:-}
+      MAX_CONCURRENT_DOWNLOADS: ${MAX_CONCURRENT_DOWNLOADS:-3}
+      DEFAULT_USER_QUOTA_BYTES: ${DEFAULT_USER_QUOTA_BYTES:-53687091200}
+      FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-30}
+    volumes:
+      - nas_downloader_data:/data
+    networks:
+      - nas_downloader
+
+  frontend:
+    build:
+      context: ../frontend
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8088}:80"
+    depends_on:
+      - backend
+    networks:
+      - nas_downloader
+
+volumes:
+  nas_downloader_data:
+
+networks:
+  nas_downloader:

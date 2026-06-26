@@ -1,0 +1,82 @@
+# GitHub Sync Design
+
+## Goal
+
+Make the project easy to continue across Codex, Claude, DeepSeek, or any other coding worker when one tool runs out of quota.
+
+## Source Of Truth
+
+Once configured, GitHub is the source of truth:
+
+- `main`: stable branch only.
+- Feature branches: `feature/<short-topic>` or `fix/<short-topic>`.
+- Pull before starting work.
+- Commit only verified, scoped changes.
+- Push only after explicit owner approval.
+
+## Required Startup Flow
+
+Every worker must start with:
+
+```bash
+cat AGENTS.md
+cat docs/PROJECT_STATE.md
+cat docs/DEVELOPMENT_LOG.md
+cat docs/GITHUB_SYNC.md
+git status --short
+```
+
+If a remote exists:
+
+```bash
+git remote -v
+git branch --show-current
+git fetch --all --prune
+```
+
+Do not run `git pull`, create branches, commit, or push unless the current task explicitly asks for Git operations.
+
+## Session Closeout Flow
+
+Before handing off:
+
+1. Run relevant verification commands.
+2. Update `docs/PROJECT_STATE.md` if architecture or status changed.
+3. Append to `docs/DEVELOPMENT_LOG.md`:
+   - date
+   - changed files or modules
+   - verification result
+   - known blockers
+   - next steps
+4. Summarize whether there are uncommitted changes.
+
+## Commit Style
+
+Use concise conventional commits:
+
+- `docs: add collaboration handoff notes`
+- `feat: add invite-based auth`
+- `feat: add download task queue`
+- `test: cover parser behavior`
+- `deploy: add docker compose`
+
+## Repository Setup Plan
+
+Only after explicit approval:
+
+```bash
+git init
+git add AGENTS.md docs backend frontend deploy .gitignore
+git commit -m "chore: initialize nas downloader"
+git branch -M main
+git remote add origin <github-repo-url>
+git push -u origin main
+```
+
+If the owner wants a private repo created through GitHub, use the GitHub connector or `gh repo create` only after approval.
+
+## Conflict Rules
+
+- Never overwrite another worker's changes blindly.
+- If `git status --short` shows unrelated edits, preserve them and work around them.
+- If a merge conflict appears, stop and document the conflicted files unless the task explicitly asks to resolve conflicts.

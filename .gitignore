@@ -1,0 +1,11 @@
+data/
+.env
+.DS_Store
+node_modules/
+dist/
+coverage/
+.superpowers/
+backend/nas-downloader
+frontend/dist/
+outputs/
+canvas/
