@@ -76,3 +76,24 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - Added emergency GitHub handoff steps to `docs/GITHUB_SYNC.md`.
 - Updated `docs/PROJECT_STATE.md` to reflect that GitHub sync is configured and approved for this project.
 - Current handoff priority: preserve state in docs and GitHub before doing more development.
+
+### Docker Rebuild After Empty-List Fix
+
+- Ran `/Applications/Docker.app/Contents/Resources/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build`: passed.
+- Reran member isolation smoke:
+  - generated admin invite
+  - registered a new member
+  - `GET /api/tasks` through frontend proxy returned `[]`
+  - `GET /api/files` through frontend proxy returned `[]`
+- Attempted direct media smoke against `host.docker.internal:9999`; it failed because the stale local Python process on port `9999` returned empty responses.
+- Started a fresh local Python file server on port `10001`.
+- Reran direct media smoke against `http://host.docker.internal:10001/demo.mp4`:
+  - parse returned one video resource
+  - batch creation returned one task
+  - task completed with status `done` and progress `100`
+  - file download returned 62 bytes with expected content
+
+### Current Next Step
+
+- Commit and push this verification update.
+- Then proceed to NAS deployment planning or parser fixture tests for real public sample links.
