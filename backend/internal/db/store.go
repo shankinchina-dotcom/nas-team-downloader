@@ -313,7 +313,7 @@ func (s *Store) ListTasks(ctx context.Context, user User) ([]DownloadTask, error
 		return nil, err
 	}
 	defer rows.Close()
-	var tasks []DownloadTask
+	tasks := []DownloadTask{}
 	for rows.Next() {
 		var task DownloadTask
 		if err := rows.Scan(&task.ID, &task.OwnerID, &task.ResourceID, &task.Status, &task.Progress, &task.Error, &task.FileAssetID, &task.CreatedAt, &task.StartedAt, &task.FinishedAt); err != nil {
@@ -337,7 +337,7 @@ func (s *Store) ListFiles(ctx context.Context, user User) ([]FileAsset, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var files []FileAsset
+	files := []FileAsset{}
 	for rows.Next() {
 		var file FileAsset
 		if err := rows.Scan(&file.ID, &file.OwnerID, &file.TaskID, &file.ResourceID, &file.FileName, &file.FilePath, &file.SizeBytes, &file.ContentType, &file.ExpiresAt, &file.CreatedAt); err != nil {

@@ -26,6 +26,20 @@ git status --short
 
 If this workspace is not a git repository yet, initialize or connect GitHub only after the owner explicitly asks. Do not create remotes, commits, pushes, deploys, or releases without explicit approval.
 
+## Low Quota / Session Handoff Rule
+
+If an AI worker is close to quota, context, time, or execution limit, stop feature development immediately and switch to handoff mode:
+
+1. Do not start new implementation work.
+2. Update `docs/PROJECT_STATE.md` with current status, blockers, and the exact next command or task.
+3. Update `docs/DEVELOPMENT_LOG.md` with what changed, what was verified, what failed, and what remains.
+4. Update `docs/GITHUB_SYNC.md` if the handoff process itself changed.
+5. Run the quickest relevant verification that still fits the remaining budget, or state clearly why it was not run.
+6. Commit and push handoff changes to GitHub when GitHub sync is already configured.
+7. Final response must include repository URL, branch, latest commit, dirty/clean status, and the next agent's first steps.
+
+This rule exists so Claude, DeepSeek, Codex, or another worker can continue without relying on chat history.
+
 ## Naming
 
 - Go packages use short lowercase names.

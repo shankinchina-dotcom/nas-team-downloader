@@ -41,3 +41,38 @@
 - `backend/internal/httpapi`: API routes for auth, invites, parsing, batch creation, tasks, files, and rules.
 - `frontend/src`: single-page management console.
 - `deploy`: Dockerfiles, Nginx config, Docker Compose, env example.
+
+### Mac Docker Smoke
+
+- Started Docker Desktop on Mac and verified Docker daemon.
+- Created local ignored `deploy/.env` from `deploy/.env.example`.
+- Ran `docker compose --env-file deploy/.env -f deploy/docker-compose.yml config`: passed.
+- Ran `docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build`: backend and frontend containers started.
+- Verified `http://localhost:8088/` returns the Vue app.
+- Ran API smoke through frontend proxy:
+  - admin login passed
+  - direct media parsing passed with `http://host.docker.internal:9999/demo.mp4`
+  - batch creation passed
+  - download task completed
+  - file library returned the downloaded file
+  - file download returned expected bytes
+- Security smoke found empty member task/file lists were encoded as `null`; root cause was nil slices in `ListTasks` and `ListFiles`.
+- Added `TestEmptyListsReturnNonNilSlices`, confirmed it failed before the fix, fixed store methods to return empty slices, then reran backend tests successfully.
+- Docker rebuild after the fix was blocked by the current Codex escalation/usage limit, so the running containers may still contain the pre-fix image until rebuilt.
+
+### Next Verification Command
+
+Run after Docker access is available:
+
+```bash
+/Applications/Docker.app/Contents/Resources/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
+```
+
+Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` return `[]` for new members.
+
+### Handoff Rule Update
+
+- Added a hard low-quota handoff rule to `AGENTS.md`.
+- Added emergency GitHub handoff steps to `docs/GITHUB_SYNC.md`.
+- Updated `docs/PROJECT_STATE.md` to reflect that GitHub sync is configured and approved for this project.
+- Current handoff priority: preserve state in docs and GitHub before doing more development.

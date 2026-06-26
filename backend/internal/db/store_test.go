@@ -65,3 +65,33 @@ func TestInviteCanCreateMemberAndCannotBeReused(t *testing.T) {
 		t.Fatal("expected reused invite to fail")
 	}
 }
+
+func TestEmptyListsReturnNonNilSlices(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	user := User{ID: 1, Role: RoleMember}
+	tasks, err := store.ListTasks(ctx, user)
+	if err != nil {
+		t.Fatalf("list tasks: %v", err)
+	}
+	if tasks == nil {
+		t.Fatal("expected empty tasks slice, got nil")
+	}
+
+	files, err := store.ListFiles(ctx, user)
+	if err != nil {
+		t.Fatalf("list files: %v", err)
+	}
+	if files == nil {
+		t.Fatal("expected empty files slice, got nil")
+	}
+}

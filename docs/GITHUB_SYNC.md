@@ -50,6 +50,41 @@ Before handing off:
    - next steps
 4. Summarize whether there are uncommitted changes.
 
+## Low Quota Emergency Handoff
+
+When the current AI worker is about to run out of quota, context, or execution time, GitHub sync becomes the priority over continued development.
+
+Required emergency sequence:
+
+```bash
+git status -sb
+```
+
+Then update:
+
+- `docs/PROJECT_STATE.md`: current implementation state, blockers, next command.
+- `docs/DEVELOPMENT_LOG.md`: latest actions, verification evidence, failures, remaining work.
+- `docs/GITHUB_SYNC.md`: only if the handoff process changed.
+
+If tests cannot be run due to quota, record that explicitly in `docs/DEVELOPMENT_LOG.md`. Do not claim success without verification.
+
+If GitHub remote is configured and the owner has already approved sync for this project, commit and push:
+
+```bash
+git add AGENTS.md docs backend frontend deploy .gitignore
+git commit -m "docs: update handoff state"
+git push
+```
+
+The final handoff message must tell the next agent:
+
+- repo URL
+- branch
+- latest commit
+- whether the worktree is clean
+- exact first files to read
+- exact next command to run
+
 ## Commit Style
 
 Use concise conventional commits:
