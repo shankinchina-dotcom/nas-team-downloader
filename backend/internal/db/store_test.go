@@ -191,3 +191,89 @@ func TestDeleteFileRemovesVisibleAsset(t *testing.T) {
 		t.Fatalf("expected no files after delete, got %d", len(files))
 	}
 }
+
+func TestClearFinishedTasksByPlatformPreservesFilesAndActiveTasks(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	_, bilibiliResources, err := store.CreateBatch(ctx, 7, "bilibili", []Resource{
+		{Platform: "bilibili", Type: "video", URL: "https://cdn.example.com/done.mp4", Title: "B站完成任务", Suffix: ".mp4", ContentType: "video/mp4"},
+		{Platform: "bilibili", Type: "video", URL: "https://cdn.example.com/queued.mp4", Title: "B站排队任务", Suffix: ".mp4", ContentType: "video/mp4"},
+	})
+	if err != nil {
+		t.Fatalf("create bilibili batch: %v", err)
+	}
+	bilibiliTasks, err := store.CreateTasks(ctx, 7, []int64{bilibiliResources[0].ID, bilibiliResources[1].ID})
+	if err != nil {
+		t.Fatalf("create bilibili tasks: %v", err)
+	}
+	if err := store.CompleteTask(ctx, bilibiliTasks[0].ID, FileAsset{
+		OwnerID: 7, ResourceID: bilibiliResources[0].ID, FileName: "done.mp4",
+		FilePath: filepath.Join(t.TempDir(), "done.mp4"), SizeBytes: 10,
+		ContentType: "video/mp4", ExpiresAt: time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("complete task: %v", err)
+	}
+
+	_, directResources, err := store.CreateBatch(ctx, 7, "direct", []Resource{{
+		Platform: "direct", Type: "video", URL: "https://cdn.example.com/error.mp4",
+		Title: "直链失败任务", Suffix: ".mp4", ContentType: "video/mp4",
+	}})
+	if err != nil {
+		t.Fatalf("create direct batch: %v", err)
+	}
+	directTasks, err := store.CreateTasks(ctx, 7, []int64{directResources[0].ID})
+	if err != nil {
+		t.Fatalf("create direct task: %v", err)
+	}
+	if err := store.FailTask(ctx, directTasks[0].ID, TaskError, "test error"); err != nil {
+		t.Fatalf("fail direct task: %v", err)
+	}
+
+	before, err := store.ListTasks(ctx, User{ID: 7, Role: RoleMember})
+	if err != nil {
+		t.Fatalf("list before clear: %v", err)
+	}
+	if len(before) != 3 {
+		t.Fatalf("expected 3 tasks before clear, got %d", len(before))
+	}
+	if before[0].Platform == "" || before[0].Title == "" {
+		t.Fatalf("task is missing resource metadata: %+v", before[0])
+	}
+
+	cleared, err := store.ClearFinishedTasks(ctx, User{ID: 7, Role: RoleMember}, "bilibili")
+	if err != nil {
+		t.Fatalf("clear finished tasks: %v", err)
+	}
+	if cleared != 1 {
+		t.Fatalf("expected 1 cleared task, got %d", cleared)
+	}
+
+	after, err := store.ListTasks(ctx, User{ID: 7, Role: RoleMember})
+	if err != nil {
+		t.Fatalf("list after clear: %v", err)
+	}
+	if len(after) != 2 {
+		t.Fatalf("expected queued Bilibili and failed direct tasks, got %+v", after)
+	}
+	for _, task := range after {
+		if task.ID == bilibiliTasks[0].ID {
+			t.Fatalf("cleared task is still visible: %+v", task)
+		}
+	}
+
+	files, err := store.ListFiles(ctx, User{ID: 7, Role: RoleMember})
+	if err != nil {
+		t.Fatalf("list files: %v", err)
+	}
+	if len(files) != 1 || files[0].TaskID != bilibiliTasks[0].ID {
+		t.Fatalf("completed file was not preserved: %+v", files)
+	}
+}

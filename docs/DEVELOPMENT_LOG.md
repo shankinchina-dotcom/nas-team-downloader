@@ -169,3 +169,59 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - Do not implement large file download with frontend blob buffering. It can consume too much memory for real videos; use browser-native streaming downloads.
 - When copying SQLite out of Docker for local maintenance, restore `/data` ownership afterward. Copying `app.db` back as root caused `attempt to write a readonly database (8)` until `/data` was chowned back to `app:app`.
 - Do not use broad patch placement for repeated Vue `<section class="panel">` blocks. The first two `data-testid` attempts landed on the wrong panel and wasted verification time.
+
+## 2026-06-27
+
+### 本次改动
+
+- 增加裸域名链接标准化，自动为像域名的输入补全 `https://`，完整链接和普通文本保持不变。
+- 新增动态任务轮询控制器：活动任务每秒刷新，失败三秒重试，禁止重叠请求，退出时停止。
+- 下载任务关联返回资源平台和标题。
+- 新增 `download_tasks.cleared_at` 向后兼容迁移，以软清空方式保留文件关联。
+- 新增 `POST /api/tasks/clear`，按用户权限和可选渠道清空终态任务。
+- 前端新增渠道标签、数量、筛选、清空按钮和确认环节。
+- 新增 Vitest 和 7 项前端测试；新增解析、数据库和 HTTP 接口测试。
+- 新增中文设计文档与实施计划，并将项目文档默认语言规则写入项目 `AGENTS.md`。
+
+### TDD 证据
+
+- 裸 B 站链接测试先失败并返回 `no supported resources found`，实现补全后通过。
+- 动态轮询测试先因 `taskPolling` 模块不存在失败，实现后 4 项通过。
+- 数据库渠道清空测试先因缺少 `Platform`、`Title` 和 `ClearFinishedTasks` 失败，实现后通过。
+- HTTP 清空接口测试先返回 `404`，实现路由后通过。
+- 渠道辅助逻辑测试先因 `taskChannels` 模块不存在失败，实现后 3 项通过。
+
+### 已完成验证
+
+- `cd backend && GOMODCACHE=/private/tmp/go-mod-cache GOCACHE=/private/tmp/go-build-cache /private/tmp/go/bin/go test ./...`：通过。
+- `cd frontend && npm test -- --run`：2 个测试文件、7 项测试通过。
+- `cd frontend && npm run build`：通过。
+
+### 阻塞与下一步
+
+- Docker 重建命令被当前 Codex 执行额度限制拒绝，未尝试绕过。
+- 当前 `localhost:8088` 仍是旧镜像，不能用于新功能验收。
+- 下一条命令：
+
+```bash
+/Applications/Docker.app/Contents/Resources/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
+```
+
+- 重建后必须用真实按钮验证：裸 B 站链接识别、加入队列、无需刷新自动完成、文件自动出现、渠道筛选、确认清空、文件仍可下载。
+- 工作区尚未提交或推送；最近远端提交为 `ec0c577`。
+
+## 2026-06-28
+
+### 续验结果
+
+- Docker Compose 重建成功，前后端新镜像已启动。
+- `http://localhost:8088/` 返回新构建资源，`GET /api/health` 返回成功。
+- 通过诊断请求确认管理员任务列表包含 `platform`、`title`、`status` 和 `progress`，数据库兼容迁移已生效。
+- 后端 `go test ./...` 再次全部通过。
+- 前端 `npm test -- --run` 再次通过 2 个测试文件、7 项测试。
+- 前端 `npm run build` 再次通过。
+
+### 尚未完成
+
+- 内置浏览器自动化连接能够注册，但读取已有标签、新建标签和重新加载均持续超时并重置连接。
+- 按项目规则未使用 API 诊断替代按钮验收；裸链接识别、动态刷新、渠道切换、确认清空和文件保留仍需真实按钮闭环。

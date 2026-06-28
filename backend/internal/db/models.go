@@ -57,6 +57,8 @@ type DownloadTask struct {
 	ID          int64      `json:"id"`
 	OwnerID     int64      `json:"ownerId"`
 	ResourceID  int64      `json:"resourceId"`
+	Platform    string     `json:"platform"`
+	Title       string     `json:"title"`
 	Status      string     `json:"status"`
 	Progress    int        `json:"progress"`
 	Error       string     `json:"error,omitempty"`

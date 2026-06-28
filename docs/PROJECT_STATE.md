@@ -1,5 +1,42 @@
 # Project State
 
+## 最新交接状态（2026-06-27）
+
+本地工作区已完成但尚未提交以下改动：
+
+- 裸域名链接自动补全：`bilibili.com/video/...` 会在后端解析入口补成 `https://...`。
+- 下载状态动态更新：存在 `queued/running` 任务时每秒刷新任务和文件，终态后停止，失败三秒重试，退出时清理。
+- 任务渠道管理：任务接口返回 `platform/title`，前端提供全部、B站、视频号、抖音、小红书、直链渠道标签和数量。
+- 任务软清空：新增 `download_tasks.cleared_at` 兼容迁移和 `POST /api/tasks/clear`；只隐藏 `done/error/canceled`，保留活动任务、文件库和物理视频。
+- 前端新增 Vitest，当前共有 2 个测试文件、7 项测试。
+
+已完成验证：
+
+- 后端：`go test ./...` 全部通过。
+- 前端：`npm test -- --run`，2 个测试文件、7 项测试全部通过。
+- 前端：`npm run build` 通过。
+
+未完成验证：
+
+- 裸 B 站链接、动态状态、渠道标签、确认清空和文件保留尚未完成真实浏览器按钮闭环，不能宣称交付完成。
+- Git 提交和推送未执行，工作区为 dirty；最近已推送提交仍为 `ec0c577`。
+
+2026-06-28 补充验证：
+
+- Docker Compose 已成功重建并重新创建前后端容器。
+- `http://localhost:8088/` 返回新前端资源，`/api/health` 返回 `{"ok":true}`。
+- 管理员登录后，`GET /api/tasks` 返回 `platform/title`，证明新后端和 `cleared_at` 迁移已生效。
+- 后端全量测试、前端 7 项测试和生产构建再次通过。
+- 内置浏览器控制在读取、新建标签时持续超时，因此真实按钮闭环仍待完成。
+
+下一位代理应先恢复内置浏览器控制；若容器已停止，再运行：
+
+```bash
+/Applications/Docker.app/Contents/Resources/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
+```
+
+然后使用浏览器真实点击完成以下闭环，期间不得手动刷新页面：登录；输入裸 B 站链接并自动识别；加入队列；观察任务自动变为 `done/100%`；观察文件自动出现；切换 B站渠道；点击清空当前渠道并确认；确认任务消失但文件仍可下载。完成后更新中文日志，再按老板指令提交和推送。
+
 ## Product
 
 NAS Team Resource Downloader is a small-team Web platform deployed on a NAS. Team members sign in through a public domain, paste public resource links, and let the NAS parse, download, manage, and serve downloaded files.

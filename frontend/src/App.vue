@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, clearToken, FileAsset, Resource, setToken, Task, User } from './api'
+import { channelLabel, clearableTaskCount, filterTasksByPlatform, taskChannelOptions } from './taskChannels'
+import { createTaskPoller } from './taskPolling'
 
 const user = ref<User | null>(null)
 const username = ref('admin')
@@ -15,11 +17,26 @@ const message = ref('')
 const busy = ref(false)
 const inviteCode = ref('')
 const ruleStatus = ref('')
+const selectedTaskPlatform = ref('all')
+const clearingTasks = ref(false)
+let refreshRequest: Promise<void> | null = null
 
 const isAdmin = computed(() => user.value?.role === 'admin')
+const hasActiveTasks = computed(() => tasks.value.some(task => ['queued', 'running'].includes(task.status)))
+const taskChannels = computed(() => taskChannelOptions(tasks.value))
+const visibleTasks = computed(() => filterTasksByPlatform(tasks.value, selectedTaskPlatform.value))
+const currentClearableTaskCount = computed(() => clearableTaskCount(tasks.value, selectedTaskPlatform.value))
+const taskPoller = createTaskPoller(async () => {
+  await loadDashboard()
+  return hasActiveTasks.value
+})
 
 onMounted(() => {
   void refresh()
+})
+
+onBeforeUnmount(() => {
+  taskPoller.stop()
 })
 
 async function login() {
@@ -45,6 +62,7 @@ async function login() {
 }
 
 function logout() {
+  taskPoller.stop()
   clearToken()
   user.value = null
   resources.value = []
@@ -88,16 +106,54 @@ async function createBatch() {
 
 async function refresh() {
   try {
-    tasks.value = await api<Task[]>('/api/tasks')
-    files.value = await api<FileAsset[]>('/api/files')
+    await loadDashboard()
+    taskPoller.update(hasActiveTasks.value)
   } catch {
     // Ignore unauthenticated startup refresh.
   }
 }
 
+async function loadDashboard() {
+  if (!refreshRequest) {
+    refreshRequest = Promise.all([
+      api<Task[]>('/api/tasks'),
+      api<FileAsset[]>('/api/files')
+    ]).then(([nextTasks, nextFiles]) => {
+      tasks.value = nextTasks
+      files.value = nextFiles
+    }).finally(() => {
+      refreshRequest = null
+    })
+  }
+  await refreshRequest
+}
+
 async function cancelTask(task: Task) {
   await api(`/api/tasks/${task.id}/cancel`, { method: 'POST', body: '{}' })
   await refresh()
+}
+
+async function clearTasks() {
+  const count = currentClearableTaskCount.value
+  if (count === 0) return
+  const platform = selectedTaskPlatform.value
+  const label = platform === 'all' ? '全部渠道' : channelLabel(platform)
+  if (!window.confirm(`确认清空${label}的 ${count} 条已结束任务记录？\n文件库和视频文件会保留。`)) return
+
+  clearingTasks.value = true
+  message.value = ''
+  try {
+    await api('/api/tasks/clear', {
+      method: 'POST',
+      body: JSON.stringify({ platform: platform === 'all' ? '' : platform })
+    })
+    selectedTaskPlatform.value = 'all'
+    await refresh()
+  } catch (err) {
+    message.value = errorMessage(err)
+  } finally {
+    clearingTasks.value = false
+  }
 }
 
 async function createInvite() {
@@ -251,8 +307,8 @@ function errorMessage(err: unknown) {
           <span>{{ resources.length }} 条</span>
         </div>
         <div class="table">
-          <div class="row head"><span>平台</span><span>类型</span><span>标题</span><span>链接</span></div>
-          <div v-for="item in resources" :key="item.url" class="row">
+          <div class="row head resource-row"><span>平台</span><span>类型</span><span>标题</span><span>链接</span></div>
+          <div v-for="item in resources" :key="item.url" class="row resource-row">
             <span>{{ item.platform }}</span>
             <span>{{ item.type }}</span>
             <span>{{ item.title || '-' }}</span>
@@ -261,15 +317,38 @@ function errorMessage(err: unknown) {
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-testid="tasks-section">
         <div class="panel-title">
           <h2>下载任务</h2>
           <span>{{ tasks.length }} 条</span>
         </div>
+        <div class="task-toolbar">
+          <div class="task-channels" role="tablist" aria-label="任务渠道">
+            <button
+              v-for="channel in taskChannels"
+              :key="channel.value"
+              role="tab"
+              :aria-selected="selectedTaskPlatform === channel.value"
+              :class="{ active: selectedTaskPlatform === channel.value }"
+              @click="selectedTaskPlatform = channel.value"
+            >
+              {{ channel.label }} <span>{{ channel.count }}</span>
+            </button>
+          </div>
+          <button
+            class="danger"
+            data-testid="clear-tasks"
+            :disabled="clearingTasks || currentClearableTaskCount === 0"
+            @click="clearTasks"
+          >
+            {{ clearingTasks ? '清空中' : '清空当前渠道' }}
+          </button>
+        </div>
         <div class="table">
-          <div class="row head"><span>ID</span><span>状态</span><span>进度</span><span>错误</span><span>操作</span></div>
-          <div v-for="task in tasks" :key="task.id" class="row">
-            <span>#{{ task.id }}</span>
+          <div class="row head task-row"><span>渠道</span><span>任务</span><span>状态</span><span>进度</span><span>错误</span><span>操作</span></div>
+          <div v-for="task in visibleTasks" :key="task.id" class="row task-row">
+            <span>{{ channelLabel(task.platform) }}</span>
+            <span class="truncate">#{{ task.id }} {{ task.title }}</span>
             <span>{{ task.status }}</span>
             <span>{{ task.progress }}%</span>
             <span class="truncate">{{ task.error || '-' }}</span>
@@ -284,8 +363,8 @@ function errorMessage(err: unknown) {
           <span>{{ files.length }} 个文件</span>
         </div>
         <div class="table">
-          <div class="row head"><span>文件</span><span>大小</span><span>过期时间</span><span>操作</span></div>
-          <div v-for="file in files" :key="file.id" class="row">
+          <div class="row head file-row"><span>文件</span><span>大小</span><span>过期时间</span><span>操作</span></div>
+          <div v-for="file in files" :key="file.id" class="row file-row">
             <span>{{ file.fileName }}</span>
             <span>{{ formatBytes(file.sizeBytes) }}</span>
             <span>{{ new Date(file.expiresAt).toLocaleString() }}</span>

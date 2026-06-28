@@ -54,6 +54,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/links/parse", s.requireAuth(s.handleParse))
 	mux.HandleFunc("/api/batches", s.requireAuth(s.handleCreateBatch))
 	mux.HandleFunc("/api/tasks", s.requireAuth(s.handleTasks))
+	mux.HandleFunc("/api/tasks/clear", s.requireAuth(s.handleClearTasks))
 	mux.HandleFunc("/api/tasks/", s.requireAuth(s.handleTaskAction))
 	mux.HandleFunc("/api/files", s.requireAuth(s.handleFiles))
 	mux.HandleFunc("/api/files/", s.requireAuth(s.handleFileAction))
@@ -185,6 +186,25 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request, user db.Use
 		return
 	}
 	writeJSON(w, http.StatusOK, tasks)
+}
+
+func (s *Server) handleClearTasks(w http.ResponseWriter, r *http.Request, user db.User) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Platform string `json:"platform"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	cleared, err := s.store.ClearFinishedTasks(r.Context(), user, req.Platform)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cleared": cleared})
 }
 
 func (s *Server) handleTaskAction(w http.ResponseWriter, r *http.Request, user db.User) {
