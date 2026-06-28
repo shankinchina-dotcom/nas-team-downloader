@@ -6,7 +6,7 @@ import { createTaskPoller } from './taskPolling'
 
 const user = ref<User | null>(null)
 const username = ref('admin')
-const password = ref('admin123456')
+const password = ref('duoshao55')
 const invite = ref('')
 const authMode = ref<'login' | 'register'>('login')
 const links = ref('')

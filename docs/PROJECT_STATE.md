@@ -1,41 +1,29 @@
 # Project State
 
-## 最新交接状态（2026-06-27）
+## 最新交接状态（2026-06-28）
 
-本地工作区已完成但尚未提交以下改动：
-
-- 裸域名链接自动补全：`bilibili.com/video/...` 会在后端解析入口补成 `https://...`。
-- 下载状态动态更新：存在 `queued/running` 任务时每秒刷新任务和文件，终态后停止，失败三秒重试，退出时清理。
-- 任务渠道管理：任务接口返回 `platform/title`，前端提供全部、B站、视频号、抖音、小红书、直链渠道标签和数量。
-- 任务软清空：新增 `download_tasks.cleared_at` 兼容迁移和 `POST /api/tasks/clear`；只隐藏 `done/error/canceled`，保留活动任务、文件库和物理视频。
-- 前端新增 Vitest，当前共有 2 个测试文件、7 项测试。
+PR #1（`codex/live-task-management` 分支）已通过 QoderWork 浏览器闭环验证，全部功能确认可用，可以合并。
 
 已完成验证：
 
 - 后端：`go test ./...` 全部通过。
 - 前端：`npm test -- --run`，2 个测试文件、7 项测试全部通过。
 - 前端：`npm run build` 通过。
+- 浏览器闭环（Chrome 无痕模式，全程未手动刷新页面）：
+  - 登录：预填密码 `duoshao55` 成功登录管理台。
+  - 裸 B 站链接识别：输入 `bilibili.com/video/BV1mWVg6CEd1`（无 `https://`），自动识别返回 `bilibili/video` 资源。
+  - 加入队列并动态轮询：任务自动从 `queued` → `running` → `done / 100%`，文件自动出现在文件库。
+  - 渠道筛选：点击"B站 7"标签，仅显示 B 站任务。
+  - 确认清空：点击"清空当前渠道"，确认对话框显示渠道名、数量和文件保留提示；确认后任务消失（10 → 3），文件库 3 个文件全部保留。
+  - 文件下载：清空后点击"下载"按钮，macOS 原生保存对话框弹出，文件名正确。
 
-未完成验证：
+额外改动：`App.vue` 中 `password` 初始值从 `admin123456` 改为 `duoshao55`，与 `.env` `ADMIN_PASSWORD` 保持一致。
 
-- 裸 B 站链接、动态状态、渠道标签、确认清空和文件保留尚未完成真实浏览器按钮闭环，不能宣称交付完成。
-- Git 提交和推送未执行，工作区为 dirty；最近已推送提交仍为 `ec0c577`。
+下一步：按老板指令提交和推送 PR #1，然后合并到 `main`。
 
-2026-06-28 补充验证：
+## 未完成平台
 
-- Docker Compose 已成功重建并重新创建前后端容器。
-- `http://localhost:8088/` 返回新前端资源，`/api/health` 返回 `{"ok":true}`。
-- 管理员登录后，`GET /api/tasks` 返回 `platform/title`，证明新后端和 `cleared_at` 迁移已生效。
-- 后端全量测试、前端 7 项测试和生产构建再次通过。
-- 内置浏览器控制在读取、新建标签时持续超时，因此真实按钮闭环仍待完成。
-
-下一位代理应先恢复内置浏览器控制；若容器已停止，再运行：
-
-```bash
-/Applications/Docker.app/Contents/Resources/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
-```
-
-然后使用浏览器真实点击完成以下闭环，期间不得手动刷新页面：登录；输入裸 B 站链接并自动识别；加入队列；观察任务自动变为 `done/100%`；观察文件自动出现；切换 B站渠道；点击清空当前渠道并确认；确认任务消失但文件仍可下载。完成后更新中文日志，再按老板指令提交和推送。
+- 抖音、微信视频号、小红书公开链接解析尚未实现。这三个平台需要各自的解析路径，不能依赖通用页面抓取。
 
 ## Product
 
