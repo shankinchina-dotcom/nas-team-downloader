@@ -301,3 +301,10 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
   - 不存在的 IDs 返回 `{"deleted":0,"ok":true}`。
   - 配额端点返回 `{"quotaBytes":53687091200,"usedBytes":0}`。
 - 浏览器自动化因 Chrome 标签过多导致 AX 树溢出，无法自动操作。需手动验证：勾选、全选、分页切换、批量删除确认。
+
+### 批量下载功能
+
+- 前端文件库工具栏新增"下载选中"按钮，复用已有的 `/api/files/:id/download-link` 端点。
+- 选中文件后点击"下载选中"，逐个触发浏览器下载，间隔 300ms 防止浏览器拦截。
+- 下载过程中按钮显示"下载中"，完成后自动恢复。
+- 无需后端改动。

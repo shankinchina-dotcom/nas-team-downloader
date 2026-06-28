@@ -24,6 +24,7 @@ const selectedFileIds = ref<Set<number>>(new Set())
 const filePage = ref(1)
 const filePageSize = 10
 const deletingFiles = ref(false)
+const downloadingBatch = ref(false)
 let refreshRequest: Promise<void> | null = null
 
 const isAdmin = computed(() => user.value?.role === 'admin')
@@ -262,6 +263,32 @@ async function batchDeleteFiles() {
   }
 }
 
+async function batchDownloadFiles() {
+  const ids = Array.from(selectedFileIds.value)
+  if (ids.length === 0) return
+  downloadingBatch.value = true
+  message.value = ''
+  try {
+    for (const id of ids) {
+      const file = files.value.find(f => f.id === id)
+      if (!file) continue
+      const res = await api<{ url: string }>(`/api/files/${file.id}/download-link`, { method: 'POST', body: '{}' })
+      const link = document.createElement('a')
+      link.href = res.url
+      link.download = safeDownloadName(file)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      // Brief delay between downloads so the browser doesn't block them.
+      await new Promise(r => setTimeout(r, 300))
+    }
+  } catch (err) {
+    message.value = errorMessage(err)
+  } finally {
+    downloadingBatch.value = false
+  }
+}
+
 function goToFilePage(page: number) {
   filePage.value = Math.max(1, Math.min(page, fileTotalPages.value))
 }
@@ -441,6 +468,12 @@ function errorMessage(err: unknown) {
             <input type="checkbox" :checked="allPageSelected" @change="toggleAllPage" />
             全选当页
           </label>
+          <button
+            :disabled="!hasSelection || downloadingBatch || deletingFiles"
+            @click="batchDownloadFiles"
+          >
+            {{ downloadingBatch ? '下载中' : `下载选中 (${selectedFileIds.size})` }}
+          </button>
           <button
             class="danger-btn"
             :disabled="!hasSelection || deletingFiles"
