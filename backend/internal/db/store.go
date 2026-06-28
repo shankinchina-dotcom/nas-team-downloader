@@ -84,6 +84,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			started_at DATETIME,
 			finished_at DATETIME,
+			cleared_at DATETIME,
 			FOREIGN KEY(owner_id) REFERENCES users(id),
 			FOREIGN KEY(resource_id) REFERENCES resources(id)
 		)`,
@@ -119,7 +120,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.ensureColumn(ctx, "resources", "headers_json", `ALTER TABLE resources ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'`)
+	if err := s.ensureColumn(ctx, "resources", "headers_json", `ALTER TABLE resources ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'`); err != nil {
+		return err
+	}
+	return s.ensureColumn(ctx, "download_tasks", "cleared_at", `ALTER TABLE download_tasks ADD COLUMN cleared_at DATETIME`)
 }
 
 func (s *Store) EnsureAdmin(ctx context.Context, password string) error {
@@ -254,7 +258,7 @@ func (s *Store) NextQueuedTask(ctx context.Context) (DownloadTask, Resource, err
 	}
 	defer tx.Rollback()
 	var task DownloadTask
-	err = tx.QueryRowContext(ctx, `SELECT id, owner_id, resource_id, status, progress, error, file_asset_id, created_at, started_at, finished_at FROM download_tasks WHERE status = ? ORDER BY id LIMIT 1`, TaskQueued).
+	err = tx.QueryRowContext(ctx, `SELECT id, owner_id, resource_id, status, progress, error, file_asset_id, created_at, started_at, finished_at FROM download_tasks WHERE status = ? AND cleared_at IS NULL ORDER BY id LIMIT 1`, TaskQueued).
 		Scan(&task.ID, &task.OwnerID, &task.ResourceID, &task.Status, &task.Progress, &task.Error, &task.FileAssetID, &task.CreatedAt, &task.StartedAt, &task.FinishedAt)
 	if err != nil {
 		return DownloadTask{}, Resource{}, err
@@ -311,13 +315,14 @@ func (s *Store) FailTask(ctx context.Context, taskID int64, status, message stri
 }
 
 func (s *Store) ListTasks(ctx context.Context, user User) ([]DownloadTask, error) {
-	query := `SELECT id, owner_id, resource_id, status, progress, error, file_asset_id, created_at, started_at, finished_at FROM download_tasks`
+	query := `SELECT t.id, t.owner_id, t.resource_id, r.platform, r.title, t.status, t.progress, t.error, t.file_asset_id, t.created_at, t.started_at, t.finished_at
+		FROM download_tasks t JOIN resources r ON r.id = t.resource_id WHERE t.cleared_at IS NULL`
 	args := []any{}
 	if user.Role != RoleAdmin {
-		query += ` WHERE owner_id = ?`
+		query += ` AND t.owner_id = ?`
 		args = append(args, user.ID)
 	}
-	query += ` ORDER BY id DESC LIMIT 200`
+	query += ` ORDER BY t.id DESC LIMIT 200`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -326,12 +331,32 @@ func (s *Store) ListTasks(ctx context.Context, user User) ([]DownloadTask, error
 	tasks := []DownloadTask{}
 	for rows.Next() {
 		var task DownloadTask
-		if err := rows.Scan(&task.ID, &task.OwnerID, &task.ResourceID, &task.Status, &task.Progress, &task.Error, &task.FileAssetID, &task.CreatedAt, &task.StartedAt, &task.FinishedAt); err != nil {
+		if err := rows.Scan(&task.ID, &task.OwnerID, &task.ResourceID, &task.Platform, &task.Title, &task.Status, &task.Progress, &task.Error, &task.FileAssetID, &task.CreatedAt, &task.StartedAt, &task.FinishedAt); err != nil {
 			return nil, err
 		}
 		tasks = append(tasks, task)
 	}
 	return tasks, rows.Err()
+}
+
+func (s *Store) ClearFinishedTasks(ctx context.Context, user User, platform string) (int64, error) {
+	query := `UPDATE download_tasks SET cleared_at = CURRENT_TIMESTAMP
+		WHERE cleared_at IS NULL AND status IN (?, ?, ?)`
+	args := []any{TaskDone, TaskError, TaskCanceled}
+	if user.Role != RoleAdmin {
+		query += ` AND owner_id = ?`
+		args = append(args, user.ID)
+	}
+	platform = strings.TrimSpace(platform)
+	if platform != "" {
+		query += ` AND resource_id IN (SELECT id FROM resources WHERE platform = ?)`
+		args = append(args, platform)
+	}
+	result, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 func (s *Store) ListFiles(ctx context.Context, user User) ([]FileAsset, error) {

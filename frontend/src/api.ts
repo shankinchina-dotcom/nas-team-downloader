@@ -20,6 +20,8 @@ export interface Task {
   id: number
   ownerId: number
   resourceId: number
+  platform: string
+  title: string
   status: string
   progress: number
   error?: string

@@ -62,7 +62,7 @@ func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, err
 	var resources []Resource
 	seen := map[string]bool{}
 	for _, raw := range rawLinks {
-		link := strings.TrimSpace(raw)
+		link := normalizeLink(strings.TrimSpace(raw))
 		if link == "" {
 			continue
 		}
@@ -116,6 +116,21 @@ func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, err
 		return nil, errors.New("no supported resources found")
 	}
 	return resources, nil
+}
+
+func normalizeLink(raw string) string {
+	if strings.HasPrefix(raw, "//") {
+		return "https:" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "" {
+		return raw
+	}
+	host := strings.SplitN(raw, "/", 2)[0]
+	if strings.Contains(host, ".") && !strings.ContainsAny(host, " \t\r\n") {
+		return "https://" + raw
+	}
+	return raw
 }
 
 func (s *Service) parseBilibili(ctx context.Context, pageURL *url.URL) ([]Resource, error) {

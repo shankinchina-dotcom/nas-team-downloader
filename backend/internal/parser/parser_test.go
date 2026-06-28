@@ -129,6 +129,39 @@ func TestParseBilibiliVideoUsesPlayURL(t *testing.T) {
 	}
 }
 
+func TestParseBilibiliBareDomainAddsHTTPS(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x/web-interface/view":
+			writeJSONForTest(t, w, map[string]any{
+				"code": 0,
+				"data": map[string]any{"bvid": "BV1s9Ey6SE7i", "cid": 456, "title": "裸链接视频"},
+			})
+		case "/x/player/playurl":
+			writeJSONForTest(t, w, map[string]any{
+				"code": 0,
+				"data": map[string]any{
+					"durl": []map[string]any{{"url": "https://upos.example.com/bare.mp4", "size": 1024}},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+
+	svc := NewService(stubRules{})
+	svc.bilibiliAPIBase = api.URL
+
+	resources, err := svc.Parse(context.Background(), []string{"bilibili.com/video/BV1s9Ey6SE7i/?spm_id_from=333.1007"})
+	if err != nil {
+		t.Fatalf("parse bare Bilibili URL: %v", err)
+	}
+	if len(resources) != 1 || resources[0].URL != "https://upos.example.com/bare.mp4" {
+		t.Fatalf("unexpected resources: %+v", resources)
+	}
+}
+
 func TestPlatformDetectionFromRules(t *testing.T) {
 	svc := NewService(stubRules{})
 	resources, err := svc.Parse(context.Background(), []string{"https://www.bilibili.com/video/BV123"})

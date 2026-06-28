@@ -1,5 +1,30 @@
 # Project State
 
+## 最新交接状态（2026-06-28）
+
+PR #1（`codex/live-task-management` 分支）已通过 QoderWork 浏览器闭环验证，全部功能确认可用，可以合并。
+
+已完成验证：
+
+- 后端：`go test ./...` 全部通过。
+- 前端：`npm test -- --run`，2 个测试文件、7 项测试全部通过。
+- 前端：`npm run build` 通过。
+- 浏览器闭环（Chrome 无痕模式，全程未手动刷新页面）：
+  - 登录：预填密码 `duoshao55` 成功登录管理台。
+  - 裸 B 站链接识别：输入 `bilibili.com/video/BV1mWVg6CEd1`（无 `https://`），自动识别返回 `bilibili/video` 资源。
+  - 加入队列并动态轮询：任务自动从 `queued` → `running` → `done / 100%`，文件自动出现在文件库。
+  - 渠道筛选：点击"B站 7"标签，仅显示 B 站任务。
+  - 确认清空：点击"清空当前渠道"，确认对话框显示渠道名、数量和文件保留提示；确认后任务消失（10 → 3），文件库 3 个文件全部保留。
+  - 文件下载：清空后点击"下载"按钮，macOS 原生保存对话框弹出，文件名正确。
+
+额外改动：`App.vue` 中 `password` 初始值从 `admin123456` 改为 `duoshao55`，与 `.env` `ADMIN_PASSWORD` 保持一致。
+
+下一步：按老板指令提交和推送 PR #1，然后合并到 `main`。
+
+## 未完成平台
+
+- 抖音、微信视频号、小红书公开链接解析尚未实现。这三个平台需要各自的解析路径，不能依赖通用页面抓取。
+
 ## Product
 
 NAS Team Resource Downloader is a small-team Web platform deployed on a NAS. Team members sign in through a public domain, paste public resource links, and let the NAS parse, download, manage, and serve downloaded files.

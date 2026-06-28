@@ -46,6 +46,7 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 - API JSON fields use lower camel case.
 - Database tables use plural snake_case names.
 - Downloaded files are stored by user and date under the configured download root.
+- 如无特殊说明，项目文档、设计文档、开发日志和交接文档使用中文编写。
 
 ## Verification
 

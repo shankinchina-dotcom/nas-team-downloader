@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vue-tsc --noEmit && vite build",
+    "test": "vitest",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
@@ -15,5 +16,7 @@
     "vue": "^3.5.13",
     "vue-tsc": "^2.2.0"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "vitest": "^4.1.9"
+  }
 }

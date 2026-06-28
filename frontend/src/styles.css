@@ -40,6 +40,11 @@ button.primary {
   font-weight: 700;
 }
 
+button.danger {
+  border-color: rgba(255, 126, 126, 0.45);
+  color: #ffb0b0;
+}
+
 input,
 textarea {
   width: 100%;
@@ -194,6 +199,34 @@ h2 {
   margin-bottom: 14px;
 }
 
+.task-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.task-channels {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.task-channels button {
+  flex: 0 0 auto;
+}
+
+.task-channels button.active {
+  background: rgba(53, 183, 255, 0.18);
+  border-color: #35b7ff;
+}
+
+.task-channels button span {
+  margin-left: 4px;
+  color: #8ca8c6;
+}
+
 .table {
   display: grid;
   gap: 8px;
@@ -216,11 +249,15 @@ h2 {
   font-size: 13px;
 }
 
-.panel:nth-of-type(4) .row {
-  grid-template-columns: 90px 130px 110px minmax(180px, 1fr) 90px;
+.resource-row {
+  grid-template-columns: 90px 130px minmax(180px, 1fr) minmax(240px, 2fr);
 }
 
-.panel:nth-of-type(5) .row {
+.task-row {
+  grid-template-columns: 90px minmax(180px, 1.4fr) 100px 80px minmax(160px, 1fr) 90px;
+}
+
+.file-row {
   grid-template-columns: minmax(180px, 1fr) 120px 220px 148px;
 }
 
@@ -267,9 +304,15 @@ h2 {
     flex-direction: column;
   }
 
+  .task-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .row,
-  .panel:nth-of-type(4) .row,
-  .panel:nth-of-type(5) .row {
+  .resource-row,
+  .task-row,
+  .file-row {
     grid-template-columns: 1fr;
   }
 }
