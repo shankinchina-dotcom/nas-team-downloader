@@ -48,6 +48,13 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 - Downloaded files are stored by user and date under the configured download root.
 - 如无特殊说明，项目文档、设计文档、开发日志和交接文档使用中文编写。
 
+## Versioning
+
+- 每完成一个渠道的视频链接解析并通过浏览器闭环验证，即打一个 Git tag 并创建 GitHub Release。
+- 当前版本：`v0.1.0`（B 站 + 直链）。
+- 后续渠道顺序：抖音 → 微信视频号 → 小红书。
+- 新版本流程：实现 → 测试 → Docker 重建 → 浏览器按钮验收 → 更新文档 → 升版打 tag → 推送。
+
 ## Verification
 
 - Backend: `cd backend && go test ./...`
