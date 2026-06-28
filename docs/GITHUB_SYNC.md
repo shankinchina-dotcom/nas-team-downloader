@@ -38,17 +38,29 @@ Do not run `git pull`, create branches, commit, or push unless the current task 
 
 ## Session Closeout Flow
 
-Before handing off:
+每次向远端 push 之前（不限于交接），都必须执行以下清单：
 
 1. Run relevant verification commands.
-2. Update `docs/PROJECT_STATE.md` if architecture or status changed.
-3. Append to `docs/DEVELOPMENT_LOG.md`:
+2. Update `docs/PROJECT_STATE.md`：当前状态、已完成的功能、下一步。
+3. Append to `docs/DEVELOPMENT_LOG.md`：
    - date
    - changed files or modules
    - verification result
    - known blockers
    - next steps
-4. Summarize whether there are uncommitted changes.
+4. 将文档变更与代码变更一起 commit 和 push（同一个 commit 或紧随 commit）。
+5. Summarize whether there are uncommitted changes.
+
+### 里程碑事件同样触发文档更新
+
+以下操作不是交接，但仍然必须同步更新文档后再 push：
+
+- PR 合并（记录合并提交号、功能清单、验收结论）
+- 打 tag 或发 Release（记录版本号、包含的渠道和功能）
+- Docker 重建并验证通过（记录容器状态和验收结果）
+- 任何产生 push 的操作
+
+**原则：下一个 agent 只靠读 GitHub 仓库就能无缝接手。漏更文档等于断链。**
 
 ## Low Quota Emergency Handoff
 

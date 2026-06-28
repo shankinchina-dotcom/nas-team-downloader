@@ -75,4 +75,18 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 - Do not remove user files or generated media in `canvas/` or `outputs/`.
 - Do not edit deployment secrets or production reverse proxy config without explicit approval.
 - Run verification before reporting completion.
-- Update `docs/DEVELOPMENT_LOG.md` after each meaningful development session with date, summary, verification, and next steps.
+
+### GitHub 同步强制清单
+
+**任何 push 到远端的提交都必须包含最新的文档更新。** 这不是可选的——如果本次会话产生了代码变更、验证结果、里程碑事件（PR 合并、打 tag、发 Release），那么 `docs/DEVELOPMENT_LOG.md` 和 `docs/PROJECT_STATE.md` 必须在同一个 commit 或紧随的 commit 中一起推送。
+
+具体来说，以下每种情况都触发文档更新义务：
+
+- 实现或修改了功能 → 记录改了什么、验证结果。
+- 跑了测试或浏览器验收 → 记录通过/失败及证据。
+- 合并了 PR → 记录合并提交号、包含的功能、验证结论。
+- 打了 tag 或发了 Release → 记录版本号、包含的渠道/功能。
+- 发现了 bug 或做了 hotfix → 记录问题、根因、修复方式。
+- 额度不足需要交接 → 走 Low Quota 流程（见上方）。
+
+**绝对不允许**只推送代码或只推送 Git 操作（merge/tag/release）而不更新文档。下一个 agent 靠读 GitHub 上的文档无缝接手，漏更文档等于断链。

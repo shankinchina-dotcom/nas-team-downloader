@@ -249,3 +249,10 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - 创建并推送 `v0.1.0` 标签，附带 GitHub Release 说明。
 - 版本策略：每完成一个渠道解析并通过浏览器闭环验收即升版打 tag。
 - 下一版本目标：抖音公开链接解析。
+
+### 流程改进：文档同步强制规则
+
+- 问题：PR 合并和 v0.1.0 定版后未同步更新开发日志和交接状态，需要老板提醒才补上。
+- 根因：原规则只覆盖"交接前"和"每次有意义的会话后"，里程碑事件（合并、打 tag、发 Release）被当成管理操作而非开发操作，跳过了文档更新。
+- 修复：在 `AGENTS.md` Change Discipline 中增加"GitHub 同步强制清单"，明确任何 push 都必须包含文档更新。在 `docs/GITHUB_SYNC.md` Session Closeout Flow 中增加里程碑事件触发规则。
+- 效果：任何 agent 在执行 push 前都有明确的文档更新检查项，不再依赖自觉。
