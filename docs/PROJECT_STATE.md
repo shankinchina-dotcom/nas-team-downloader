@@ -6,6 +6,8 @@ PR #1 已合并到 `main`，v0.1.0 已定版发布。
 
 - 已支持渠道：B 站公开视频、直链媒体。
 - 核心功能：裸链接自动补全、动态任务轮询、渠道标签筛选与软清空、文件库下载与删除。
+- 配额用量条：文件库显示"已用 X / 50 GB"进度条，下载增加用量、删除回收用量，实时更新。
+- Docker 数据卷改为 bind mount（`data/`），文件可从 Finder 直接管理。
 - 浏览器闭环验证全部通过（Chrome 无痕模式，全程未手动刷新）。
 - 后端 `go test ./...`、前端 `npm test -- --run`（7 项）、`npm run build` 均通过。
 - GitHub Release: https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.1.0

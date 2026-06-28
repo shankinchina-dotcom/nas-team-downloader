@@ -316,3 +316,41 @@ h2 {
     grid-template-columns: 1fr;
   }
 }
+
+.quota-bar {
+  position: relative;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  margin: 8px 0 12px;
+  overflow: hidden;
+}
+
+.quota-fill {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.4s ease;
+}
+
+.quota-fill.safe {
+  background: rgba(52, 211, 153, 0.5);
+}
+
+.quota-fill.warning {
+  background: rgba(251, 191, 36, 0.6);
+}
+
+.quota-fill.danger {
+  background: rgba(239, 68, 68, 0.6);
+}
+
+.quota-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: #e6eef8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}

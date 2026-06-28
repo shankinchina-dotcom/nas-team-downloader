@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, clearToken, FileAsset, Resource, setToken, Task, User } from './api'
+import { api, clearToken, FileAsset, Quota, Resource, setToken, Task, User } from './api'
 import { channelLabel, clearableTaskCount, filterTasksByPlatform, taskChannelOptions } from './taskChannels'
 import { createTaskPoller } from './taskPolling'
 
@@ -13,6 +13,7 @@ const links = ref('')
 const resources = ref<Resource[]>([])
 const tasks = ref<Task[]>([])
 const files = ref<FileAsset[]>([])
+const quota = ref<Quota>({ usedBytes: 0, quotaBytes: 0 })
 const message = ref('')
 const busy = ref(false)
 const inviteCode = ref('')
@@ -26,6 +27,16 @@ const hasActiveTasks = computed(() => tasks.value.some(task => ['queued', 'runni
 const taskChannels = computed(() => taskChannelOptions(tasks.value))
 const visibleTasks = computed(() => filterTasksByPlatform(tasks.value, selectedTaskPlatform.value))
 const currentClearableTaskCount = computed(() => clearableTaskCount(tasks.value, selectedTaskPlatform.value))
+const usagePercent = computed(() => {
+  if (quota.value.quotaBytes === 0) return 0
+  return Math.min(100, (quota.value.usedBytes / quota.value.quotaBytes) * 100)
+})
+const usageClass = computed(() => {
+  const pct = usagePercent.value
+  if (pct >= 90) return 'danger'
+  if (pct >= 70) return 'warning'
+  return 'safe'
+})
 const taskPoller = createTaskPoller(async () => {
   await loadDashboard()
   return hasActiveTasks.value
@@ -117,10 +128,12 @@ async function loadDashboard() {
   if (!refreshRequest) {
     refreshRequest = Promise.all([
       api<Task[]>('/api/tasks'),
-      api<FileAsset[]>('/api/files')
-    ]).then(([nextTasks, nextFiles]) => {
+      api<FileAsset[]>('/api/files'),
+      api<Quota>('/api/quota')
+    ]).then(([nextTasks, nextFiles, nextQuota]) => {
       tasks.value = nextTasks
       files.value = nextFiles
+      quota.value = nextQuota
     }).finally(() => {
       refreshRequest = null
     })
@@ -361,6 +374,10 @@ function errorMessage(err: unknown) {
         <div class="panel-title">
           <h2>文件库</h2>
           <span>{{ files.length }} 个文件</span>
+        </div>
+        <div class="quota-bar" v-if="quota.quotaBytes > 0">
+          <div class="quota-fill" :class="usageClass" :style="{ width: usagePercent + '%' }"></div>
+          <span class="quota-text">已用 {{ formatBytes(quota.usedBytes) }} / {{ formatBytes(quota.quotaBytes) }}</span>
         </div>
         <div class="table">
           <div class="row head file-row"><span>文件</span><span>大小</span><span>过期时间</span><span>操作</span></div>

@@ -105,3 +105,52 @@ func TestDownloadTokenRoundTripIsScopedToFile(t *testing.T) {
 		t.Fatal("expected token to be rejected for another file")
 	}
 }
+
+func TestQuotaEndpointReturnsUsageAndQuota(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	quotaBytes := int64(53687091200)
+	server := NewServer(config.Config{
+		SessionSecret:          "test-secret",
+		DefaultUserQuotaBytes: quotaBytes,
+	}, store, nil, nil, nil, nil)
+	handler := server.Routes()
+
+	// Unauthorized request should be rejected.
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/quota", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("expected unauthorized, got %d", unauthorized.Code)
+	}
+
+	// Authenticated user with no files should get usedBytes=0.
+	token := server.sessions.Create(db.User{ID: 7, Role: db.RoleMember})
+	request := httptest.NewRequest(http.MethodGet, "/api/quota", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		UsedBytes  int64 `json:"usedBytes"`
+		QuotaBytes int64 `json:"quotaBytes"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.UsedBytes != 0 {
+		t.Fatalf("expected usedBytes=0 for empty library, got %d", body.UsedBytes)
+	}
+	if body.QuotaBytes != quotaBytes {
+		t.Fatalf("expected quotaBytes=%d, got %d", quotaBytes, body.QuotaBytes)
+	}
+}

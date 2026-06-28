@@ -58,6 +58,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/tasks/", s.requireAuth(s.handleTaskAction))
 	mux.HandleFunc("/api/files", s.requireAuth(s.handleFiles))
 	mux.HandleFunc("/api/files/", s.requireAuth(s.handleFileAction))
+	mux.HandleFunc("/api/quota", s.requireAuth(s.handleQuota))
 	mux.HandleFunc("/api/rules/check-update", s.requireAuth(s.handleRuleCheck))
 	mux.HandleFunc("/api/rules/update", s.requireAuth(s.handleRuleUpdate))
 	mux.HandleFunc("/", s.handleHealth)
@@ -235,6 +236,18 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, user db.Use
 		return
 	}
 	writeJSON(w, http.StatusOK, files)
+}
+
+func (s *Server) handleQuota(w http.ResponseWriter, r *http.Request, user db.User) {
+	usedBytes, err := s.store.UserStorageBytes(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"usedBytes":  usedBytes,
+		"quotaBytes": s.cfg.DefaultUserQuotaBytes,
+	})
 }
 
 func (s *Server) handleFileAction(w http.ResponseWriter, r *http.Request, user db.User) {

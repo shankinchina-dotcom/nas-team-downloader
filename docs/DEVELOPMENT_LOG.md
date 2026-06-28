@@ -256,3 +256,28 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - 根因：原规则只覆盖"交接前"和"每次有意义的会话后"，里程碑事件（合并、打 tag、发 Release）被当成管理操作而非开发操作，跳过了文档更新。
 - 修复：在 `AGENTS.md` Change Discipline 中增加"GitHub 同步强制清单"，明确任何 push 都必须包含文档更新。在 `docs/GITHUB_SYNC.md` Session Closeout Flow 中增加里程碑事件触发规则。
 - 效果：任何 agent 在执行 push 前都有明确的文档更新检查项，不再依赖自觉。
+
+### Docker 数据卷改为 bind mount
+
+- 将 Docker Compose 数据卷从命名卷 `nas_downloader_data` 改为本地绑定 `../data:/data`。
+- 文件直接落在项目目录 `data/downloads/`，可从 Finder 访问和管理。
+- 清理旧命名卷 `deploy_nas_downloader_data`。
+
+### 配额用量条功能
+
+- 后端新增 `GET /api/quota` 端点，返回 `usedBytes` 和 `quotaBytes`。
+- `usedBytes` 通过已有的 `UserStorageBytes()` 动态计算（`SUM(size_bytes) FROM file_assets`）。
+- 前端新增 `Quota` 类型、配额 ref、计算属性（`usagePercent`、`usageClass`）。
+- 文件库区域新增用量进度条，颜色随用量变化（绿 < 70%、黄 70-90%、红 > 90%）。
+- 用量条随 `loadDashboard()` 自动刷新，下载完成后用量增加，删除文件后用量减少。
+
+### 验证
+
+- 后端 `go test ./...` 全部通过（含新增配额端点测试）。
+- 前端 `npm test -- --run` 2 个文件 7 项测试通过。
+- 前端 `npm run build` 通过。
+- Docker 重建成功。
+- 浏览器闭环验收（Chrome 无痕模式，未手动刷新）：
+  - 登录后文件库显示用量条"已用 0 B / 50.0 GB"。
+  - 下载 B 站视频完成后，用量条更新为"已用 14.9 MB / 50.0 GB"，文件自动出现。
+  - 删除文件后，用量条恢复为"已用 0 B / 50.0 GB"。

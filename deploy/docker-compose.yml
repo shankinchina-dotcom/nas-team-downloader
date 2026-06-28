@@ -14,7 +14,7 @@ services:
       DEFAULT_USER_QUOTA_BYTES: ${DEFAULT_USER_QUOTA_BYTES:-53687091200}
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-30}
     volumes:
-      - nas_downloader_data:/data
+      - ../data:/data
     networks:
       - nas_downloader
 
@@ -28,9 +28,6 @@ services:
       - backend
     networks:
       - nas_downloader
-
-volumes:
-  nas_downloader_data:
 
 networks:
   nas_downloader:

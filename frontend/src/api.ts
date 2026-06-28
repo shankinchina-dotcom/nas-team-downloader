@@ -39,6 +39,11 @@ export interface FileAsset {
   createdAt: string
 }
 
+export interface Quota {
+  usedBytes: number
+  quotaBytes: number
+}
+
 const tokenKey = 'nas-downloader-token'
 
 export function getToken() {
