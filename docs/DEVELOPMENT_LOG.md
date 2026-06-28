@@ -242,3 +242,10 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - 前端 `npm test -- --run` 2 个文件 7 项测试全部通过。
 - 前端 `npm run build` 通过。
 - 结论：PR #1 全部功能已通过真实浏览器按钮闭环验收，可以合并。
+
+### PR 合并与定版
+
+- PR #1（`codex/live-task-management`）已合并到 `main`（合并提交 `37f6522`）。
+- 创建并推送 `v0.1.0` 标签，附带 GitHub Release 说明。
+- 版本策略：每完成一个渠道解析并通过浏览器闭环验收即升版打 tag。
+- 下一版本目标：抖音公开链接解析。
