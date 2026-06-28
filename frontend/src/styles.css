@@ -354,3 +354,84 @@ h2 {
   color: #e6eef8;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
+
+.file-row-with-check {
+  grid-template-columns: 32px minmax(180px, 1fr) 120px 220px 148px;
+}
+
+.check-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.check-col input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #34d399;
+}
+
+.file-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.check-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: rgba(230, 238, 248, 0.7);
+  cursor: pointer;
+}
+
+.check-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #34d399;
+}
+
+.danger-btn {
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+  border-radius: 7px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  margin-left: auto;
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.3);
+}
+
+.danger-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.pagination button {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.page-info {
+  font-size: 13px;
+  color: rgba(230, 238, 248, 0.6);
+  min-width: 50px;
+  text-align: center;
+}

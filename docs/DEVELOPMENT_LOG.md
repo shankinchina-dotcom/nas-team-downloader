@@ -281,3 +281,23 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
   - 登录后文件库显示用量条"已用 0 B / 50.0 GB"。
   - 下载 B 站视频完成后，用量条更新为"已用 14.9 MB / 50.0 GB"，文件自动出现。
   - 删除文件后，用量条恢复为"已用 0 B / 50.0 GB"。
+
+### 批量文件管理功能
+
+- 后端新增 `POST /api/files/batch-delete`，接受 `{ids: [int64]}`，逐个删除文件记录和物理文件，返回 `{ok, deleted}`。
+- 前端文件库新增多选勾选框（每行一个 checkbox）、分页条（每页 10 条）、单页全选/取消全选、批量删除按钮（带选中计数）。
+- 批量删除前弹出 `window.confirm` 确认对话框，显示选中数量。
+- 删除完成后自动刷新文件列表和配额用量条。
+- 新增样式：`.file-row-with-check`（5 列 grid）、`.check-col`、`.file-toolbar`、`.pagination`、`.page-info`。
+
+### 批量管理验证
+
+- 后端 `go test ./...` 全部通过。
+- 前端 `npm test -- --run` 7 项测试通过。
+- 前端 `npm run build` 通过。
+- Docker 重建成功，容器正常运行。
+- API 验证：
+  - 空 IDs 请求返回 `{"error":"ids required"}`。
+  - 不存在的 IDs 返回 `{"deleted":0,"ok":true}`。
+  - 配额端点返回 `{"quotaBytes":53687091200,"usedBytes":0}`。
+- 浏览器自动化因 Chrome 标签过多导致 AX 树溢出，无法自动操作。需手动验证：勾选、全选、分页切换、批量删除确认。

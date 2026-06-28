@@ -20,6 +20,10 @@ const inviteCode = ref('')
 const ruleStatus = ref('')
 const selectedTaskPlatform = ref('all')
 const clearingTasks = ref(false)
+const selectedFileIds = ref<Set<number>>(new Set())
+const filePage = ref(1)
+const filePageSize = 10
+const deletingFiles = ref(false)
 let refreshRequest: Promise<void> | null = null
 
 const isAdmin = computed(() => user.value?.role === 'admin')
@@ -37,6 +41,15 @@ const usageClass = computed(() => {
   if (pct >= 70) return 'warning'
   return 'safe'
 })
+const fileTotalPages = computed(() => Math.max(1, Math.ceil(files.value.length / filePageSize)))
+const pagedFiles = computed(() => {
+  const start = (filePage.value - 1) * filePageSize
+  return files.value.slice(start, start + filePageSize)
+})
+const allPageSelected = computed(() =>
+  pagedFiles.value.length > 0 && pagedFiles.value.every(f => selectedFileIds.value.has(f.id))
+)
+const hasSelection = computed(() => selectedFileIds.value.size > 0)
 const taskPoller = createTaskPoller(async () => {
   await loadDashboard()
   return hasActiveTasks.value
@@ -203,10 +216,54 @@ async function deleteFile(file: FileAsset) {
   message.value = ''
   try {
     await api(`/api/files/${file.id}/delete`, { method: 'POST', body: '{}' })
+    selectedFileIds.value.delete(file.id)
+    selectedFileIds.value = new Set(selectedFileIds.value)
     await refresh()
   } catch (err) {
     message.value = errorMessage(err)
   }
+}
+
+function toggleFileSelection(id: number) {
+  const next = new Set(selectedFileIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedFileIds.value = next
+}
+
+function toggleAllPage() {
+  const next = new Set(selectedFileIds.value)
+  const allSelected = allPageSelected.value
+  for (const f of pagedFiles.value) {
+    if (allSelected) next.delete(f.id)
+    else next.add(f.id)
+  }
+  selectedFileIds.value = next
+}
+
+async function batchDeleteFiles() {
+  const count = selectedFileIds.value.size
+  if (count === 0) return
+  if (!window.confirm(`确认删除选中的 ${count} 个文件？此操作不可撤销。`)) return
+  deletingFiles.value = true
+  message.value = ''
+  try {
+    await api('/api/files/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids: Array.from(selectedFileIds.value) })
+    })
+    selectedFileIds.value = new Set()
+    if (filePage.value > fileTotalPages.value) filePage.value = fileTotalPages.value
+    await refresh()
+  } catch (err) {
+    message.value = errorMessage(err)
+  } finally {
+    deletingFiles.value = false
+  }
+}
+
+function goToFilePage(page: number) {
+  filePage.value = Math.max(1, Math.min(page, fileTotalPages.value))
 }
 
 function safeDownloadName(file: FileAsset) {
@@ -379,9 +436,28 @@ function errorMessage(err: unknown) {
           <div class="quota-fill" :class="usageClass" :style="{ width: usagePercent + '%' }"></div>
           <span class="quota-text">已用 {{ formatBytes(quota.usedBytes) }} / {{ formatBytes(quota.quotaBytes) }}</span>
         </div>
+        <div class="file-toolbar" v-if="files.length > 0">
+          <label class="check-label">
+            <input type="checkbox" :checked="allPageSelected" @change="toggleAllPage" />
+            全选当页
+          </label>
+          <button
+            class="danger-btn"
+            :disabled="!hasSelection || deletingFiles"
+            @click="batchDeleteFiles"
+          >
+            {{ deletingFiles ? '删除中' : `删除选中 (${selectedFileIds.size})` }}
+          </button>
+        </div>
         <div class="table">
-          <div class="row head file-row"><span>文件</span><span>大小</span><span>过期时间</span><span>操作</span></div>
-          <div v-for="file in files" :key="file.id" class="row file-row">
+          <div class="row head file-row file-row-with-check">
+            <span class="check-col"></span>
+            <span>文件</span><span>大小</span><span>过期时间</span><span>操作</span>
+          </div>
+          <div v-for="file in pagedFiles" :key="file.id" class="row file-row file-row-with-check">
+            <span class="check-col">
+              <input type="checkbox" :checked="selectedFileIds.has(file.id)" @change="toggleFileSelection(file.id)" />
+            </span>
             <span>{{ file.fileName }}</span>
             <span>{{ formatBytes(file.sizeBytes) }}</span>
             <span>{{ new Date(file.expiresAt).toLocaleString() }}</span>
@@ -390,6 +466,13 @@ function errorMessage(err: unknown) {
               <button data-testid="file-delete" @click="deleteFile(file)">删除</button>
             </span>
           </div>
+        </div>
+        <div class="pagination" v-if="fileTotalPages > 1">
+          <button :disabled="filePage <= 1" @click="goToFilePage(1)">首页</button>
+          <button :disabled="filePage <= 1" @click="goToFilePage(filePage - 1)">上一页</button>
+          <span class="page-info">{{ filePage }} / {{ fileTotalPages }}</span>
+          <button :disabled="filePage >= fileTotalPages" @click="goToFilePage(filePage + 1)">下一页</button>
+          <button :disabled="filePage >= fileTotalPages" @click="goToFilePage(fileTotalPages)">末页</button>
         </div>
       </section>
     </template>

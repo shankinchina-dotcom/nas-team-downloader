@@ -154,3 +154,57 @@ func TestQuotaEndpointReturnsUsageAndQuota(t *testing.T) {
 		t.Fatalf("expected quotaBytes=%d, got %d", quotaBytes, body.QuotaBytes)
 	}
 }
+
+func TestBatchDeleteEndpoint(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	server := NewServer(config.Config{
+		SessionSecret: "test-secret",
+	}, store, nil, nil, nil, nil)
+	handler := server.Routes()
+
+	// Unauthorized request should be rejected.
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodPost, "/api/files/batch-delete", strings.NewReader(`{"ids":[1]}`)))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("expected unauthorized, got %d", unauthorized.Code)
+	}
+
+	token := server.sessions.Create(db.User{ID: 1, Role: db.RoleAdmin})
+
+	// Empty IDs should return bad request.
+	emptyReq := httptest.NewRequest(http.MethodPost, "/api/files/batch-delete", strings.NewReader(`{"ids":[]}`))
+	emptyReq.Header.Set("Authorization", "Bearer "+token)
+	emptyResp := httptest.NewRecorder()
+	handler.ServeHTTP(emptyResp, emptyReq)
+	if emptyResp.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty ids, got %d", emptyResp.Code)
+	}
+
+	// Non-existent IDs should succeed with deleted=0.
+	validReq := httptest.NewRequest(http.MethodPost, "/api/files/batch-delete", strings.NewReader(`{"ids":[999,888]}`))
+	validReq.Header.Set("Authorization", "Bearer "+token)
+	validResp := httptest.NewRecorder()
+	handler.ServeHTTP(validResp, validReq)
+	if validResp.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", validResp.Code, validResp.Body.String())
+	}
+	var body struct {
+		OK      bool  `json:"ok"`
+		Deleted int64 `json:"deleted"`
+	}
+	if err := json.NewDecoder(validResp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !body.OK || body.Deleted != 0 {
+		t.Fatalf("expected ok=true deleted=0, got ok=%v deleted=%d", body.OK, body.Deleted)
+	}
+}

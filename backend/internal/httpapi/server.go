@@ -57,6 +57,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/tasks/clear", s.requireAuth(s.handleClearTasks))
 	mux.HandleFunc("/api/tasks/", s.requireAuth(s.handleTaskAction))
 	mux.HandleFunc("/api/files", s.requireAuth(s.handleFiles))
+	mux.HandleFunc("/api/files/batch-delete", s.requireAuth(s.handleBatchDeleteFiles))
 	mux.HandleFunc("/api/files/", s.requireAuth(s.handleFileAction))
 	mux.HandleFunc("/api/quota", s.requireAuth(s.handleQuota))
 	mux.HandleFunc("/api/rules/check-update", s.requireAuth(s.handleRuleCheck))
@@ -315,6 +316,32 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request, user d
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleBatchDeleteFiles(w http.ResponseWriter, r *http.Request, user db.User) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.IDs) == 0 {
+		writeError(w, http.StatusBadRequest, "ids required")
+		return
+	}
+	deleted := int64(0)
+	for _, id := range req.IDs {
+		file, err := s.store.GetFile(r.Context(), user, id)
+		if err != nil {
+			continue
+		}
+		_ = os.Remove(file.FilePath)
+		if err := s.store.DeleteFile(r.Context(), user, id); err == nil {
+			deleted++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }
 
 func (s *Server) handleRuleCheck(w http.ResponseWriter, r *http.Request, user db.User) {
