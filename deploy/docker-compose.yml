@@ -1,4 +1,18 @@
 services:
+  douyin-resolver:
+    build:
+      context: ../resolver
+    restart: unless-stopped
+    environment:
+      DOUYIN_COOKIE: ${DOUYIN_COOKIE:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - nas_downloader
+
   backend:
     build:
       context: ../backend
@@ -13,8 +27,12 @@ services:
       MAX_CONCURRENT_DOWNLOADS: ${MAX_CONCURRENT_DOWNLOADS:-3}
       DEFAULT_USER_QUOTA_BYTES: ${DEFAULT_USER_QUOTA_BYTES:-53687091200}
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-30}
+      DOUYIN_RESOLVER_URL: http://douyin-resolver:8090
     volumes:
       - ../data:/data
+    depends_on:
+      douyin-resolver:
+        condition: service_healthy
     networks:
       - nas_downloader
 

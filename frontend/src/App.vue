@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, clearToken, FileAsset, Quota, Resource, setToken, Task, User } from './api'
+import {
+  formatResolverStatus,
+  formatResolverUpdate,
+  formatResolverUpdateError,
+  ResolverStatus,
+  ResolverUpdate,
+  startResolverStatusLoad
+} from './resolverStatus'
 import { channelLabel, clearableTaskCount, filterTasksByPlatform, taskChannelOptions } from './taskChannels'
 import { createTaskPoller } from './taskPolling'
 
@@ -18,6 +26,9 @@ const message = ref('')
 const busy = ref(false)
 const inviteCode = ref('')
 const ruleStatus = ref('')
+const douyinResolver = ref<ResolverStatus | null>(null)
+const douyinResolverUpdate = ref('')
+const checkingResolverUpdate = ref(false)
 const selectedTaskPlatform = ref('all')
 const clearingTasks = ref(false)
 const selectedFileIds = ref<Set<number>>(new Set())
@@ -51,6 +62,10 @@ const allPageSelected = computed(() =>
   pagedFiles.value.length > 0 && pagedFiles.value.every(f => selectedFileIds.value.has(f.id))
 )
 const hasSelection = computed(() => selectedFileIds.value.size > 0)
+const douyinResolverStatusText = computed(() =>
+  douyinResolver.value ? formatResolverStatus(douyinResolver.value) : '抖音解析器未检查'
+)
+const douyinResolverUpdateText = computed(() => douyinResolverUpdate.value || '解析器更新未检查')
 const taskPoller = createTaskPoller(async () => {
   await loadDashboard()
   return hasActiveTasks.value
@@ -93,6 +108,8 @@ function logout() {
   resources.value = []
   tasks.value = []
   files.value = []
+  douyinResolver.value = null
+  douyinResolverUpdate.value = ''
 }
 
 async function parseLinks() {
@@ -131,6 +148,10 @@ async function createBatch() {
 
 async function refresh() {
   try {
+    startResolverStatusLoad(
+      () => api<ResolverStatus>('/api/resolvers/douyin/status'),
+      status => { douyinResolver.value = status }
+    )
     await loadDashboard()
     taskPoller.update(hasActiveTasks.value)
   } catch {
@@ -196,6 +217,20 @@ async function checkRules() {
 async function updateRules() {
   const res = await api<{ remoteVersion: string }>('/api/rules/update', { method: 'POST', body: '{}' })
   ruleStatus.value = `已更新到 ${res.remoteVersion}`
+}
+
+async function checkResolverUpdate() {
+  checkingResolverUpdate.value = true
+  message.value = ''
+  try {
+    const res = await api<ResolverUpdate>('/api/resolvers/douyin/check-update', { method: 'POST', body: '{}' })
+    douyinResolverUpdate.value = formatResolverUpdate(res)
+  } catch (err) {
+    douyinResolverUpdate.value = formatResolverUpdateError(err)
+    message.value = errorMessage(err)
+  } finally {
+    checkingResolverUpdate.value = false
+  }
 }
 
 async function downloadFile(file: FileAsset) {
@@ -389,8 +424,13 @@ function errorMessage(err: unknown) {
             <h2>规则状态</h2>
             <span>{{ ruleStatus || '未检查' }}</span>
           </div>
+          <p>抖音解析器：{{ douyinResolverStatusText }}</p>
+          <p>{{ douyinResolverUpdateText }}</p>
           <div class="actions">
             <button @click="checkRules">检查规则</button>
+            <button :disabled="checkingResolverUpdate" @click="checkResolverUpdate">
+              {{ checkingResolverUpdate ? '检查中' : '检查解析器更新' }}
+            </button>
             <button v-if="isAdmin" @click="updateRules">更新规则</button>
             <button v-if="isAdmin" @click="createInvite">生成邀请码</button>
           </div>

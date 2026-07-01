@@ -11,8 +11,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+const parseBatchConcurrency = 2
 
 type RuleProvider interface {
 	Current(context.Context) (RuleSet, error)
@@ -41,15 +44,60 @@ type Resource struct {
 type Service struct {
 	rules           RuleProvider
 	client          *http.Client
+	resolverClient  *http.Client
+	resolverURL     string
 	bilibiliAPIBase string
 }
 
-func NewService(rules RuleProvider) *Service {
+const (
+	ErrorCookieRequired      = "cookie_required"
+	ErrorUpstreamRejected    = "upstream_rejected"
+	ErrorResolverUnavailable = "resolver_unavailable"
+	ErrorDetailUnavailable   = "detail_unavailable"
+)
+
+type ParseError struct {
+	Code string
+}
+
+func (e *ParseError) Error() string {
+	return e.Code
+}
+
+func ErrorCode(err error) string {
+	var parseErr *ParseError
+	if errors.As(err, &parseErr) {
+		return parseErr.Code
+	}
+	return ""
+}
+
+type ResolverStatus struct {
+	Configured bool   `json:"configured"`
+	Healthy    bool   `json:"healthy"`
+	Revision   string `json:"revision"`
+}
+
+type ResolverUpdateStatus struct {
+	ResolverStatus
+	LatestRevision  string `json:"latestRevision"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	CheckError      string `json:"checkError"`
+}
+
+func NewService(rules RuleProvider, resolverURL string) *Service {
 	return &Service{
 		rules: rules,
 		client: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		resolverClient: &http.Client{
+			Timeout: 20 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		resolverURL:     strings.TrimRight(strings.TrimSpace(resolverURL), "/"),
 		bilibiliAPIBase: "https://api.bilibili.com",
 	}
 }
@@ -59,53 +107,64 @@ func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, err
 	if err != nil {
 		return nil, err
 	}
-	var resources []Resource
-	seen := map[string]bool{}
+	type parseRequest struct {
+		link   string
+		parsed *url.URL
+	}
+	type parseResult struct {
+		resources []Resource
+		err       error
+	}
+
+	seenLinks := map[string]bool{}
+	requests := make([]parseRequest, 0, len(rawLinks))
 	for _, raw := range rawLinks {
-		link := normalizeLink(strings.TrimSpace(raw))
-		if link == "" {
-			continue
-		}
-		parsed, err := url.Parse(link)
-		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-			continue
-		}
-		if direct, ok := directResource(link, "direct"); ok {
-			if !seen[direct.URL] {
-				seen[direct.URL] = true
-				resources = append(resources, direct)
-			}
-			continue
-		}
-		if detectPlatform(parsed.Host, rules) == "bilibili" {
-			items, err := s.parseBilibili(ctx, parsed)
-			if err == nil {
-				for _, item := range items {
-					if !seen[item.URL] {
-						seen[item.URL] = true
-						resources = append(resources, item)
-					}
-				}
+		for _, extracted := range extractInputLinks(raw) {
+			link := normalizeLink(strings.TrimSpace(extracted))
+			if link == "" {
 				continue
 			}
-			candidate := Resource{Platform: "bilibili", Type: "page", URL: link, Title: parsed.Host, Suffix: "", ContentType: "text/html"}
-			if !seen[candidate.URL] {
-				seen[candidate.URL] = true
-				resources = append(resources, candidate)
+			parsed, err := url.Parse(link)
+			if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+				continue
 			}
-			continue
-		}
-		pageResources, err := s.parsePage(ctx, parsed, rules)
-		if err != nil {
-			platform := detectPlatform(parsed.Host, rules)
-			candidate := Resource{Platform: platform, Type: "page", URL: link, Title: parsed.Host, Suffix: "", ContentType: "text/html"}
-			if !seen[candidate.URL] {
-				seen[candidate.URL] = true
-				resources = append(resources, candidate)
+			linkKey := parseLinkKey(link, parsed)
+			if seenLinks[linkKey] {
+				continue
 			}
-			continue
+			seenLinks[linkKey] = true
+			requests = append(requests, parseRequest{link: link, parsed: parsed})
 		}
-		for _, item := range pageResources {
+	}
+
+	results := make([]parseResult, len(requests))
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	workerCount := min(parseBatchConcurrency, len(requests))
+	for range workerCount {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for index := range jobs {
+				request := requests[index]
+				results[index].resources, results[index].err = s.parseLink(ctx, request.link, request.parsed, rules)
+			}
+		}()
+	}
+	for index := range requests {
+		jobs <- index
+	}
+	close(jobs)
+	workers.Wait()
+
+	var resources []Resource
+	seen := map[string]bool{}
+	var douyinErr error
+	for _, result := range results {
+		if parseErrorPriority(ErrorCode(result.err)) > parseErrorPriority(ErrorCode(douyinErr)) {
+			douyinErr = result.err
+		}
+		for _, item := range result.resources {
 			if !seen[item.URL] {
 				seen[item.URL] = true
 				resources = append(resources, item)
@@ -113,9 +172,132 @@ func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, err
 		}
 	}
 	if len(resources) == 0 {
+		if douyinErr != nil {
+			return nil, douyinErr
+		}
 		return nil, errors.New("no supported resources found")
 	}
 	return resources, nil
+}
+
+func parseLinkKey(link string, parsed *url.URL) string {
+	if parsed != nil && isDouyinHost(parsed.Hostname()) {
+		if reference, ok := extractDouyinReference(parsed); ok {
+			return "douyin:" + reference.Type + ":" + reference.ID
+		}
+	}
+	return link
+}
+
+func (s *Service) parseLink(ctx context.Context, link string, parsed *url.URL, rules RuleSet) ([]Resource, error) {
+	if isDouyinHost(parsed.Hostname()) {
+		return s.parseDouyinWithFallback(ctx, parsed)
+	}
+	if direct, ok := directResource(link, "direct"); ok {
+		return []Resource{direct}, nil
+	}
+	if detectPlatform(parsed.Host, rules) == "bilibili" {
+		items, err := s.parseBilibili(ctx, parsed)
+		if err == nil {
+			return items, nil
+		}
+		return []Resource{{Platform: "bilibili", Type: "page", URL: link, Title: parsed.Host, ContentType: "text/html"}}, nil
+	}
+	pageResources, err := s.parsePage(ctx, parsed, rules)
+	if err == nil {
+		return pageResources, nil
+	}
+	return []Resource{{
+		Platform:    detectPlatform(parsed.Host, rules),
+		Type:        "page",
+		URL:         link,
+		Title:       parsed.Host,
+		ContentType: "text/html",
+	}}, nil
+}
+
+func parseErrorPriority(code string) int {
+	switch code {
+	case ErrorCookieRequired:
+		return 4
+	case ErrorUpstreamRejected:
+		return 3
+	case ErrorResolverUnavailable:
+		return 2
+	case ErrorDetailUnavailable:
+		return 1
+	default:
+		return 0
+	}
+}
+
+var httpLinkPattern = regexp.MustCompile(`https?://[^\s<>"'，。！？；]+`)
+
+func extractInputLinks(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if links := httpLinkPattern.FindAllString(raw, -1); len(links) > 0 {
+		for index := range links {
+			links[index] = trimLinkTrailingPunctuation(links[index])
+		}
+		return links
+	}
+	return []string{normalizeLink(raw)}
+}
+
+func trimLinkTrailingPunctuation(link string) string {
+	var openingCounts [3]int
+	var closingCounts [3]int
+	for index := 0; index < len(link); index++ {
+		switch link[index] {
+		case '(':
+			openingCounts[0]++
+		case ')':
+			closingCounts[0]++
+		case '[':
+			openingCounts[1]++
+		case ']':
+			closingCounts[1]++
+		case '{':
+			openingCounts[2]++
+		case '}':
+			closingCounts[2]++
+		}
+	}
+	var excessClosings [3]int
+	for index := range excessClosings {
+		if closingCounts[index] > openingCounts[index] {
+			excessClosings[index] = closingCounts[index] - openingCounts[index]
+		}
+	}
+
+	end := len(link)
+	for end > 0 {
+		switch link[end-1] {
+		case '.', ',', ';', ':', '!', '?':
+			end--
+		case ')':
+			if excessClosings[0] == 0 {
+				return link[:end]
+			}
+			excessClosings[0]--
+			end--
+		case ']':
+			if excessClosings[1] == 0 {
+				return link[:end]
+			}
+			excessClosings[1]--
+			end--
+		case '}':
+			if excessClosings[2] == 0 {
+				return link[:end]
+			}
+			excessClosings[2]--
+			end--
+		default:
+			return link[:end]
+		}
+	}
+	return link[:end]
 }
 
 func normalizeLink(raw string) string {

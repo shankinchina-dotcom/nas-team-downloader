@@ -40,6 +40,14 @@ If an AI worker is close to quota, context, time, or execution limit, stop featu
 
 This rule exists so Claude, DeepSeek, Codex, or another worker can continue without relying on chat history.
 
+## 子 Agent 额度纪律
+
+- 需要并行实现、独立规格审查或代码质量审查时可以使用子 Agent。
+- 同一个未完成任务不得重复创建多个同职责子 Agent；等待超时不等于任务失败，先检查原 Agent 状态。
+- 同一任务的修复和复审优先恢复、复用原 Agent，只有原 Agent 明确失败、容量不可用或无法恢复时才替换。
+- 子 Agent 完成、失败或不再需要后立即释放，避免占用并发槽位和 5 小时订阅额度。
+- 额度不足时不得靠重复创建 Agent 续跑；立即执行上方 Low Quota / Session Handoff Rule。
+
 ## Naming
 
 - Go packages use short lowercase names.

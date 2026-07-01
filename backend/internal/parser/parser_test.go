@@ -24,7 +24,7 @@ func (stubRules) Current(context.Context) (RuleSet, error) {
 }
 
 func TestParseDirectVideoLink(t *testing.T) {
-	svc := NewService(stubRules{})
+	svc := NewService(stubRules{}, "")
 	resources, err := svc.Parse(context.Background(), []string{"https://cdn.example.com/a/video.mp4?token=1"})
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -38,7 +38,7 @@ func TestParseDirectVideoLink(t *testing.T) {
 }
 
 func TestParseM3U8Link(t *testing.T) {
-	svc := NewService(stubRules{})
+	svc := NewService(stubRules{}, "")
 	resources, err := svc.Parse(context.Background(), []string{"https://cdn.example.com/live/index.m3u8"})
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -51,6 +51,91 @@ func TestParseM3U8Link(t *testing.T) {
 	}
 }
 
+func TestExtractInputLinks(t *testing.T) {
+	raw := "1.28 是老鼠就应该藏着 https://v.douyin.com/FtEtnpSrLic/ 直接观看；备用 https://www.douyin.com/video/7656266840415001957，结束"
+
+	links := extractInputLinks(raw)
+
+	want := []string{
+		"https://v.douyin.com/FtEtnpSrLic/",
+		"https://www.douyin.com/video/7656266840415001957",
+	}
+	if len(links) != len(want) {
+		t.Fatalf("expected %d links, got %d: %#v", len(want), len(links), links)
+	}
+	for index := range want {
+		if links[index] != want[index] {
+			t.Fatalf("link %d: expected %q, got %q", index, want[index], links[index])
+		}
+	}
+
+	bare := extractInputLinks("bilibili.com/video/BV1s9Ey6SE7i")
+	if len(bare) != 1 || bare[0] != "https://bilibili.com/video/BV1s9Ey6SE7i" {
+		t.Fatalf("bare domain compatibility lost: %#v", bare)
+	}
+}
+
+func TestExtractInputLinksTrimsASCIIProsePunctuation(t *testing.T) {
+	raw := "Watch (https://www.douyin.com/video/7656266840415001957). Then https://www.douyin.com/note/7536825496672701738.,;:!? Finally https://example.com/path_(legal)?q=(value)"
+
+	links := extractInputLinks(raw)
+
+	want := []string{
+		"https://www.douyin.com/video/7656266840415001957",
+		"https://www.douyin.com/note/7536825496672701738",
+		"https://example.com/path_(legal)?q=(value)",
+	}
+	if len(links) != len(want) {
+		t.Fatalf("expected %d links, got %d: %#v", len(want), len(links), links)
+	}
+	for index := range want {
+		if links[index] != want[index] {
+			t.Fatalf("link %d: expected %q, got %q", index, want[index], links[index])
+		}
+	}
+}
+
+func TestExtractInputLinksTrimsOnlyUnpairedClosingDelimiters(t *testing.T) {
+	raw := "Wrapped https://example.com/resource)]} paired https://example.com/a_(b)/items_[c]?query={value}"
+
+	links := extractInputLinks(raw)
+
+	want := []string{
+		"https://example.com/resource",
+		"https://example.com/a_(b)/items_[c]?query={value}",
+	}
+	if len(links) != len(want) {
+		t.Fatalf("expected %d links, got %d: %#v", len(want), len(links), links)
+	}
+	for index := range want {
+		if links[index] != want[index] {
+			t.Fatalf("link %d: expected %q, got %q", index, want[index], links[index])
+		}
+	}
+}
+
+func TestTrimLinkTrailingPunctuationHandlesLargeClosingTail(t *testing.T) {
+	const excessClosings = 100_000
+	base := "https://example.com/path_(legal)"
+	input := base + strings.Repeat(")", excessClosings) + "?!"
+
+	if got := trimLinkTrailingPunctuation(input); got != base {
+		t.Fatalf("expected large closing tail to be removed: got length %d, want %d", len(got), len(base))
+	}
+}
+
+func BenchmarkTrimLinkTrailingPunctuation100K(b *testing.B) {
+	input := "https://example.com/path_(legal)" + strings.Repeat(")", 100_000) + "?!"
+	b.ReportAllocs()
+	b.SetBytes(int64(len(input)))
+	b.ResetTimer()
+	for index := 0; index < b.N; index++ {
+		benchmarkTrimmedLink = trimLinkTrailingPunctuation(input)
+	}
+}
+
+var benchmarkTrimmedLink string
+
 func TestParsePublicPageFindsMedia(t *testing.T) {
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -58,7 +143,7 @@ func TestParsePublicPageFindsMedia(t *testing.T) {
 	}))
 	defer page.Close()
 
-	svc := NewService(stubRules{})
+	svc := NewService(stubRules{}, "")
 	resources, err := svc.Parse(context.Background(), []string{page.URL + "/post"})
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -104,7 +189,7 @@ func TestParseBilibiliVideoUsesPlayURL(t *testing.T) {
 	}))
 	defer api.Close()
 
-	svc := NewService(stubRules{})
+	svc := NewService(stubRules{}, "")
 	svc.bilibiliAPIBase = api.URL
 
 	resources, err := svc.Parse(context.Background(), []string{"https://www.bilibili.com/video/BV1mWVg6CEd1"})
@@ -150,7 +235,7 @@ func TestParseBilibiliBareDomainAddsHTTPS(t *testing.T) {
 	}))
 	defer api.Close()
 
-	svc := NewService(stubRules{})
+	svc := NewService(stubRules{}, "")
 	svc.bilibiliAPIBase = api.URL
 
 	resources, err := svc.Parse(context.Background(), []string{"bilibili.com/video/BV1s9Ey6SE7i/?spm_id_from=333.1007"})
@@ -163,7 +248,7 @@ func TestParseBilibiliBareDomainAddsHTTPS(t *testing.T) {
 }
 
 func TestPlatformDetectionFromRules(t *testing.T) {
-	svc := NewService(stubRules{})
+	svc := NewService(stubRules{}, "")
 	resources, err := svc.Parse(context.Background(), []string{"https://www.bilibili.com/video/BV123"})
 	if err != nil {
 		t.Fatalf("parse: %v", err)
