@@ -693,16 +693,26 @@ func TestParseDouyinFailureDoesNotCreatePageResource(t *testing.T) {
 	}
 }
 
-func TestParseDouyinSSRSuccessDoesNotCallResolver(t *testing.T) {
+func TestParseDouyinConfiguredResolverTakesPriorityOverSSR(t *testing.T) {
 	resolverCalls := 0
 	var resolver *httptest.Server
 	resolver = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
-		http.Error(w, "resolver must not be called", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"awemeId": douyinTestAwemeID,
+			"title":   "代理视频",
+			"type":    "video",
+			"media": []map[string]any{{
+				"index": 0, "type": "video", "url": resolver.URL + "/internal/resolver/media/" + douyinTestAwemeID + "/0",
+			}},
+		})
 	}))
 	defer resolver.Close()
 
+	shareCalls := 0
 	share := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		shareCalls++
 		writeDouyinRouterData(t, w, map[string]any{
 			"aweme_id": douyinTestAwemeID,
 			"desc":     "SSR 视频",
@@ -716,21 +726,188 @@ func TestParseDouyinSSRSuccessDoesNotCallResolver(t *testing.T) {
 	svc := newDouyinTestServiceWithResolver(t, share.URL, resolver.URL+"/internal/resolver")
 	resources, err := svc.Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
 	if err != nil {
-		t.Fatalf("parse SSR resource: %v", err)
+		t.Fatalf("parse resolver resource: %v", err)
 	}
-	if len(resources) != 1 || resources[0].URL != "https://v.douyinvod.com/ssr.mp4" || resources[0].Headers["Referer"] == "" {
+	wantURL := resolver.URL + "/internal/resolver/media/" + douyinTestAwemeID + "/0"
+	if len(resources) != 1 || resources[0].URL != wantURL {
 		t.Fatalf("unexpected resources: %+v", resources)
 	}
-	if resolverCalls != 0 {
-		t.Fatalf("SSR success called resolver %d times", resolverCalls)
+	if resolverCalls != 1 || shareCalls != 0 {
+		t.Fatalf("resolver calls=%d share calls=%d, want 1 and 0", resolverCalls, shareCalls)
 	}
 }
 
-func TestParseDouyinSSRConfiguredVideoKeepsDirectURLWhenAllCandidatesDisallowedBySidecar(t *testing.T) {
+func TestParseDouyinRetriesTransientResolverFailure(t *testing.T) {
+	share := newEmptyDouyinShareServer()
+	defer share.Close()
+
+	resolverCalls := 0
+	var resolver *httptest.Server
+	resolver = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resolverCalls++
+		w.Header().Set("Content-Type", "application/json")
+		if resolverCalls < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"detail":"temporary_failure"}`)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"awemeId": douyinTestAwemeID,
+			"title":   "重试成功",
+			"type":    "video",
+			"media": []map[string]any{{
+				"index": 0, "type": "video", "url": resolver.URL + "/media/" + douyinTestAwemeID + "/0",
+			}},
+		})
+	}))
+	defer resolver.Close()
+
+	resources, err := newDouyinTestServiceWithResolver(t, share.URL, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
+	if err != nil || len(resources) != 1 {
+		t.Fatalf("parse after transient failures: resources=%+v err=%v", resources, err)
+	}
+	if resolverCalls != 3 {
+		t.Fatalf("resolver calls=%d, want 3", resolverCalls)
+	}
+}
+
+func TestParseDouyinRetriesTransientNonJSONResolverStatus(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			resolverCalls := 0
+			var resolver *httptest.Server
+			resolver = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				resolverCalls++
+				if resolverCalls < 3 {
+					w.Header().Set("Content-Type", "text/plain")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, "temporary failure")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"awemeId": douyinTestAwemeID,
+					"title":   "非 JSON 状态重试成功",
+					"type":    "video",
+					"media": []map[string]any{{
+						"index": 0, "type": "video", "url": resolver.URL + "/media/" + douyinTestAwemeID + "/0",
+					}},
+				})
+			}))
+			defer resolver.Close()
+
+			resources, err := NewService(stubRules{}, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
+			if err != nil || len(resources) != 1 {
+				t.Fatalf("parse after non-JSON status: resources=%+v err=%v", resources, err)
+			}
+			if resolverCalls != 3 {
+				t.Fatalf("resolver calls=%d, want 3", resolverCalls)
+			}
+		})
+	}
+}
+
+func TestParseDouyinStopsAfterThreeTransientResolverFailures(t *testing.T) {
 	resolverCalls := 0
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
-		http.Error(w, "disallowed SSR video must not call resolver", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, "still unavailable")
+	}))
+	defer resolver.Close()
+
+	resources, err := NewService(stubRules{}, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
+	if len(resources) != 0 || ErrorCode(err) != ErrorResolverUnavailable {
+		t.Fatalf("persistent resolver failure: resources=%+v err=%v", resources, err)
+	}
+	if resolverCalls != 3 {
+		t.Fatalf("resolver calls=%d, want 3", resolverCalls)
+	}
+}
+
+func TestParseDouyinRetriesInterruptedResolverBody(t *testing.T) {
+	resolverCalls := 0
+	svc := NewService(stubRules{}, "https://resolver.internal")
+	svc.resolverClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resolverCalls++
+		body := io.ReadCloser(interruptedReadCloser{})
+		if resolverCalls == 3 {
+			body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"awemeId":%q,"title":"断流重试成功","type":"video","media":[{"index":0,"type":"video","url":"https://resolver.internal/media/%s/0"}]}`, douyinTestAwemeID, douyinTestAwemeID)))
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       body,
+			Request:    req,
+		}, nil
+	})
+
+	resources, err := svc.Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
+	if err != nil || len(resources) != 1 {
+		t.Fatalf("parse after interrupted body: resources=%+v err=%v", resources, err)
+	}
+	if resolverCalls != 3 {
+		t.Fatalf("resolver calls=%d, want 3", resolverCalls)
+	}
+}
+
+func TestParseDouyinDoesNotRetryResolverBusinessErrors(t *testing.T) {
+	tests := []struct {
+		status int
+		code   string
+	}{
+		{status: http.StatusConflict, code: ErrorCookieRequired},
+		{status: http.StatusBadGateway, code: ErrorUpstreamRejected},
+		{status: http.StatusBadGateway, code: ErrorDetailUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			resolverCalls := 0
+			resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				resolverCalls++
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tt.status)
+				_, _ = fmt.Fprintf(w, `{"detail":%q}`, tt.code)
+			}))
+			defer resolver.Close()
+
+			resources, err := NewService(stubRules{}, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
+			if len(resources) != 0 || ErrorCode(err) != tt.code {
+				t.Fatalf("business error %s: resources=%+v err=%v", tt.code, resources, err)
+			}
+			if resolverCalls != 1 {
+				t.Fatalf("resolver calls=%d, want 1", resolverCalls)
+			}
+		})
+	}
+}
+
+func TestRetryableResolverStatus(t *testing.T) {
+	tests := []struct {
+		status int
+		want   bool
+	}{
+		{status: http.StatusTooManyRequests, want: true},
+		{status: http.StatusInternalServerError, want: true},
+		{status: 599, want: true},
+		{status: http.StatusBadRequest, want: false},
+		{status: 600, want: false},
+	}
+	for _, tt := range tests {
+		if got := retryableResolverStatus(tt.status); got != tt.want {
+			t.Errorf("retryableResolverStatus(%d)=%t, want %t", tt.status, got, tt.want)
+		}
+	}
+}
+
+func TestParseDouyinConfiguredResolverFailureDoesNotFallBackToSSRVideo(t *testing.T) {
+	resolverCalls := 0
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resolverCalls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"detail":"upstream_rejected"}`)
 	}))
 	defer resolver.Close()
 
@@ -749,14 +926,11 @@ func TestParseDouyinSSRConfiguredVideoKeepsDirectURLWhenAllCandidatesDisallowedB
 	defer share.Close()
 
 	resources, err := newDouyinTestServiceWithResolver(t, share.URL, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
-	if err != nil || len(resources) != 1 {
-		t.Fatalf("parse disallowed SSR video: resources=%+v err=%v", resources, err)
+	if len(resources) != 0 || ErrorCode(err) != ErrorUpstreamRejected {
+		t.Fatalf("configured resolver failure fell back to SSR: resources=%+v err=%v", resources, err)
 	}
-	if resources[0].URL != "https://video.example/direct.mp4" || resources[0].Headers["Referer"] == "" {
-		t.Fatalf("disallowed SSR video did not keep direct resource: %+v", resources[0])
-	}
-	if resolverCalls != 0 {
-		t.Fatalf("disallowed SSR video called resolver %d times", resolverCalls)
+	if resolverCalls != 1 {
+		t.Fatalf("resolver calls=%d, want 1", resolverCalls)
 	}
 }
 
@@ -781,7 +955,7 @@ func TestParseDouyinSSRWithoutResolverKeepsDirectVideoURL(t *testing.T) {
 	}
 }
 
-func TestParseDouyinSSRWithInvalidResolverBaseKeepsDirectVideoURL(t *testing.T) {
+func TestParseDouyinInvalidResolverBaseDoesNotFallBackToSSRVideo(t *testing.T) {
 	resolverCalls := 0
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
@@ -802,22 +976,21 @@ func TestParseDouyinSSRWithInvalidResolverBaseKeepsDirectVideoURL(t *testing.T) 
 
 	invalidResolverURL := strings.Replace(resolver.URL, "http://", "http://user:secret@", 1)
 	resources, err := newDouyinTestServiceWithResolver(t, share.URL, invalidResolverURL).Parse(context.Background(), []string{"https://www.douyin.com/video/" + douyinTestAwemeID})
-	if err != nil || len(resources) != 1 {
-		t.Fatalf("parse invalid resolver base: resources=%+v err=%v", resources, err)
-	}
-	if resources[0].URL != "https://video.example/direct-invalid-base.mp4" || resources[0].Headers["Referer"] == "" {
-		t.Fatalf("invalid resolver base changed direct resource: %+v", resources[0])
+	if len(resources) != 0 || ErrorCode(err) != ErrorResolverUnavailable {
+		t.Fatalf("invalid resolver base fell back to SSR: resources=%+v err=%v", resources, err)
 	}
 	if resolverCalls != 0 {
 		t.Fatalf("invalid resolver base called resolver %d times", resolverCalls)
 	}
 }
 
-func TestParseDouyinSSRConfiguredGalleryKeepsDirectResourcesWithoutResolve(t *testing.T) {
+func TestParseDouyinConfiguredResolverFailureDoesNotFallBackToSSRGallery(t *testing.T) {
 	resolverCalls := 0
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
-		http.Error(w, "SSR success must not call resolver", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"detail":"upstream_rejected"}`)
 	}))
 	defer resolver.Close()
 
@@ -838,28 +1011,21 @@ func TestParseDouyinSSRConfiguredGalleryKeepsDirectResourcesWithoutResolve(t *te
 	defer share.Close()
 
 	resources, err := newDouyinTestServiceWithResolver(t, share.URL, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/note/" + douyinTestAwemeID})
-	if err != nil || len(resources) != 2 {
-		t.Fatalf("parse direct SSR gallery: resources=%+v err=%v", resources, err)
+	if len(resources) != 0 || ErrorCode(err) != ErrorUpstreamRejected {
+		t.Fatalf("configured resolver failure fell back to SSR gallery: resources=%+v err=%v", resources, err)
 	}
-	wantURLs := []string{
-		"https://p.douyinpic.com/first.jpg",
-		"https://p.douyinpic.com/second.png",
-	}
-	for index, wantURL := range wantURLs {
-		if resources[index].URL != wantURL || resources[index].Title != fmt.Sprintf("SSR 图集_%02d", index+1) || resources[index].Headers["Referer"] == "" {
-			t.Fatalf("unexpected direct image %d: %+v", index, resources[index])
-		}
-	}
-	if resolverCalls != 0 {
-		t.Fatalf("SSR gallery called resolver %d times", resolverCalls)
+	if resolverCalls != 1 {
+		t.Fatalf("resolver calls=%d, want 1", resolverCalls)
 	}
 }
 
-func TestParseDouyinSSRConfiguredGalleryKeepsDirectURLsWhenAllCandidatesDisallowedBySidecar(t *testing.T) {
+func TestParseDouyinConfiguredResolverRejectionDoesNotPersistGalleryDirectURLs(t *testing.T) {
 	resolverCalls := 0
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
-		http.Error(w, "disallowed SSR gallery must not call resolver", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"detail":"upstream_rejected"}`)
 	}))
 	defer resolver.Close()
 
@@ -879,25 +1045,21 @@ func TestParseDouyinSSRConfiguredGalleryKeepsDirectURLsWhenAllCandidatesDisallow
 	defer share.Close()
 
 	resources, err := newDouyinTestServiceWithResolver(t, share.URL, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/note/" + douyinTestAwemeID})
-	if err != nil || len(resources) != 2 {
-		t.Fatalf("parse disallowed SSR gallery: resources=%+v err=%v", resources, err)
+	if len(resources) != 0 || ErrorCode(err) != ErrorUpstreamRejected {
+		t.Fatalf("resolver rejection persisted direct gallery URLs: resources=%+v err=%v", resources, err)
 	}
-	wantDirect := []string{"https://image.example/first.jpg", "https://image.example/second.png"}
-	for index, wantURL := range wantDirect {
-		if resources[index].URL != wantURL || resources[index].Headers["Referer"] == "" {
-			t.Fatalf("disallowed SSR gallery resource %d did not keep direct URL: %+v", index, resources[index])
-		}
-	}
-	if resolverCalls != 0 {
-		t.Fatalf("disallowed SSR gallery called resolver %d times", resolverCalls)
+	if resolverCalls != 1 {
+		t.Fatalf("resolver calls=%d, want 1", resolverCalls)
 	}
 }
 
-func TestParseDouyinSSRConfiguredGalleryKeepsDirectURLWhenIndexCannotBeProven(t *testing.T) {
+func TestParseDouyinConfiguredResolverFailureDoesNotUseUnprovenGalleryIndex(t *testing.T) {
 	resolverCalls := 0
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
-		http.Error(w, "unsafe SSR gallery must not call resolver", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"detail":"detail_unavailable"}`)
 	}))
 	defer resolver.Close()
 
@@ -915,11 +1077,11 @@ func TestParseDouyinSSRConfiguredGalleryKeepsDirectURLWhenIndexCannotBeProven(t 
 	defer share.Close()
 
 	resources, err := newDouyinTestServiceWithResolver(t, share.URL, resolver.URL).Parse(context.Background(), []string{"https://www.douyin.com/note/" + douyinTestAwemeID})
-	if err != nil || len(resources) != 1 || resources[0].URL != "https://image.example/direct-fallback.jpg" {
-		t.Fatalf("unsafe index mapping did not keep direct URL: resources=%+v err=%v", resources, err)
+	if len(resources) != 0 || ErrorCode(err) != ErrorDetailUnavailable {
+		t.Fatalf("resolver failure used unproven gallery index: resources=%+v err=%v", resources, err)
 	}
-	if resolverCalls != 0 {
-		t.Fatalf("unsafe SSR gallery called resolver %d times", resolverCalls)
+	if resolverCalls != 1 {
+		t.Fatalf("resolver calls=%d, want 1", resolverCalls)
 	}
 }
 
@@ -1692,6 +1854,16 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return fn(req)
+}
+
+type interruptedReadCloser struct{}
+
+func (interruptedReadCloser) Read([]byte) (int, error) {
+	return 0, io.ErrUnexpectedEOF
+}
+
+func (interruptedReadCloser) Close() error {
+	return nil
 }
 
 func cloneURL(source *url.URL) *url.URL {

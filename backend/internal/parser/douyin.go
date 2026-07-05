@@ -192,37 +192,62 @@ func douyinSSRPageURL(pageURL *url.URL) *url.URL {
 }
 
 func (s *Service) parseDouyinWithFallback(ctx context.Context, pageURL *url.URL) ([]Resource, error) {
-	resources, err := s.parseDouyin(ctx, pageURL)
-	if err == nil {
-		return resources, nil
-	}
 	if s.resolverURL == "" {
-		return nil, &ParseError{Code: ErrorDetailUnavailable}
+		resources, err := s.parseDouyin(ctx, pageURL)
+		if err != nil {
+			return nil, &ParseError{Code: ErrorDetailUnavailable}
+		}
+		return resources, nil
 	}
 	return s.resolveDouyin(ctx, pageURL.String())
 }
 
 func (s *Service) resolveDouyin(ctx context.Context, rawURL string) ([]Resource, error) {
-	status, body, err := s.requestResolverJSON(ctx, http.MethodPost, "/resolve", map[string]string{"url": rawURL})
-	if err != nil {
-		return nil, &ParseError{Code: ErrorResolverUnavailable}
-	}
-	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		if code := allowedResolverErrorCode(body); code != "" {
-			return nil, &ParseError{Code: code}
+	for attempt := 0; attempt < 3; attempt++ {
+		status, body, err := s.requestResolverJSON(ctx, http.MethodPost, "/resolve", map[string]string{"url": rawURL})
+		if err != nil {
+			if (!retryableResolverStatus(status) && !retryableResolverRequestError(err)) || attempt == 2 {
+				return nil, &ParseError{Code: ErrorResolverUnavailable}
+			}
+			continue
 		}
-		return nil, &ParseError{Code: ErrorResolverUnavailable}
-	}
+		if status < http.StatusOK || status >= http.StatusMultipleChoices {
+			if code := allowedResolverErrorCode(body); code != "" {
+				return nil, &ParseError{Code: code}
+			}
+			if !retryableResolverStatus(status) || attempt == 2 {
+				return nil, &ParseError{Code: ErrorResolverUnavailable}
+			}
+			continue
+		}
 
-	var resolved douyinResolverResponse
-	if err := json.Unmarshal(body, &resolved); err != nil {
-		return nil, &ParseError{Code: ErrorResolverUnavailable}
+		var resolved douyinResolverResponse
+		if err := json.Unmarshal(body, &resolved); err != nil {
+			return nil, &ParseError{Code: ErrorResolverUnavailable}
+		}
+		resources, ok := s.resolverResources(resolved)
+		if !ok {
+			return nil, &ParseError{Code: ErrorDetailUnavailable}
+		}
+		return resources, nil
 	}
-	resources, ok := s.resolverResources(resolved)
-	if !ok {
-		return nil, &ParseError{Code: ErrorDetailUnavailable}
+	return nil, &ParseError{Code: ErrorResolverUnavailable}
+}
+
+func retryableResolverStatus(status int) bool {
+	return status == http.StatusTooManyRequests ||
+		(status >= http.StatusInternalServerError && status <= 599)
+}
+
+func retryableResolverRequestError(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
 	}
-	return resources, nil
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var urlErr *url.Error
+	return errors.As(err, &urlErr)
 }
 
 func (s *Service) douyinSSRResources(item douyinItem) ([]Resource, error) {
@@ -449,14 +474,14 @@ func (s *Service) requestResolverJSON(ctx context.Context, method, endpointPath 
 	defer resp.Body.Close()
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || (mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json")) {
-		return 0, nil, errors.New("resolver returned non-JSON response")
+		return resp.StatusCode, nil, errors.New("resolver returned non-JSON response")
 	}
 	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, douyinHTMLLimit+1))
 	if err != nil {
-		return 0, nil, err
+		return resp.StatusCode, nil, &url.Error{Op: "read", URL: endpoint, Err: err}
 	}
 	if len(responseBody) > douyinHTMLLimit {
-		return 0, nil, errors.New("resolver response exceeds 4 MiB")
+		return resp.StatusCode, nil, errors.New("resolver response exceeds 4 MiB")
 	}
 	return resp.StatusCode, responseBody, nil
 }

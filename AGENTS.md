@@ -70,6 +70,13 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 - Full local smoke: `docker compose -f deploy/docker-compose.yml config`
 - User-facing flows must be verified by clicking the actual UI buttons in a browser before claiming completion. API scripts are useful for diagnosis, but they are not enough for final acceptance of login, parsing, queueing, downloading, deleting, or file-library behavior.
 
+## SQLite 数据安全
+
+- 后端容器运行期间，禁止从 macOS 宿主机或另一个进程直接打开 `data/app.db`、`data/app.db-wal` 或 `data/app.db-shm`，包括只读 `sqlite3` 查询。
+- 在线排查优先使用应用 API 和容器日志。确需检查 SQLite 时，先停止后端容器并确认进程退出，再复制数据库及 WAL/SHM 文件到独立目录后检查副本。
+- 重建、恢复或替换数据库前必须保留原文件，并取得老板明确授权；恢复产物放在忽略提交的 `data/recovery/`。
+- NAS 部署必须避免让宿主机文件管理器、索引器或其他 SQLite 工具直接访问运行中的数据库文件。
+
 ## Boundaries
 
 - Secrets, tokens, cookies, and `.env` files must not be committed.
