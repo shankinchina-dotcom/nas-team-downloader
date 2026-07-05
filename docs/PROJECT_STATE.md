@@ -24,7 +24,7 @@
 - 后端：使用 `golang:1.23-alpine` 执行 `go test ./... -count=1`，全部通过。
 - Resolver：容器内执行 `pytest -q`，53 项通过，保留 1 条 Starlette/httpx 弃用警告。
 - 前端：`npm run build` 通过。
-- Docker：三镜像首次重建成功；最终补丁因 Docker Hub 的 `alpine:3.21` 元数据连接失败，改用当前项目后端镜像作为等价本地运行时基底重编译 Go 二进制。最终后端镜像已更新，Resolver 健康，后端与前端在 `8089` 正常运行。
+- Docker：2026-07-05 使用仓库原始三个 Dockerfile 完成无缓存干净构建，后端、前端和 Resolver 新镜像均成功生成并重启。Resolver 健康，`GET /api/health` 返回成功，后端与前端在 `8089` 正常运行。
 
 ### SQLite 事故与处理
 
@@ -37,13 +37,13 @@
 
 - Sidecar 在响应头已转发后若 CDN 流中断，无法在同一 HTTP 响应中无损切换候选；Go 完整性校验会拒绝残片并重试，但仍可能重复命中同一候选。
 - 当前 SQLite 仍使用宿主机 bind mount。NAS 正式部署前应单独评估 named volume、停机备份和恢复演练，不能直接把本次 Mac 测试数据迁到 NAS。
-- 本次最终镜像使用本地运行时基底完成；网络恢复后应再用仓库原始 Dockerfile 做一次干净构建，NAS 镜像不得依赖 `/private/tmp` 构建文件。
+- 原始 Dockerfile 干净构建风险已关闭；NAS 部署仍需在目标架构上重新构建或使用匹配架构的镜像，并完成停机备份和恢复演练。
 
 ### 下一步（严格按顺序）
 
-1. 复核最终 Git diff 和验证结果。
-2. 请求老板授权提交、推送当前分支，并更新 Draft PR #2。
-3. 提交推送后再单独请求授权创建 `v0.2.0` tag 和 GitHub Release。
+1. 将 Draft PR #2 标记为可审查并合并到 `main`。
+2. 在 `main` 记录合并提交和发布状态并推送。
+3. 创建 `v0.2.0` tag 和 GitHub Release。
 4. 发布完成后开始下一个必选渠道“微信视频号”；小红书排在其后。
 
 ## 最新交接状态（2026-06-28）

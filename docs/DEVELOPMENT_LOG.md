@@ -430,6 +430,8 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - Docker：`nas-downloader-douyin` 三镜像重建成功。
 - 最终代码审查补丁完成后，Docker BuildKit 拉取 `alpine:3.21` 元数据持续失败；未重启 Docker Desktop，改用当前项目后端镜像作为等价本地运行时基底，只覆盖重新编译的 Go 二进制。
 - 最终后端镜像 ID 已更新并重启；通过应用 API 验证重启后仍为 60 个 `done` 任务和 60 个文件。仓库 Dockerfile 未修改，NAS 部署前仍需恢复网络后执行原始 Dockerfile 干净构建。
+- Docker 网络恢复后，使用仓库原始三个 Dockerfile 执行 `docker compose build --no-cache`；后端、前端和 Resolver 均完成无缓存构建，不再依赖临时运行时基底。
+- 三容器使用干净构建镜像强制重建后，Resolver 健康，`GET /api/health` 返回 `{"ok":true}`；任务数、文件数和磁盘下载文件数均为 0。
 
 ### SQLite 测试库事故
 
