@@ -450,9 +450,9 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 
 ### Git 状态
 
-- 分支：`codex/douyin-dual-engine`；最近已推送提交：`f77b27d`。
-- 本轮代码与文档尚未提交、未推送，未创建 `v0.2.0` tag 或 Release。
-- 下一步先复核 diff，再请求老板授权 commit、push 和更新 Draft PR #2；tag 与 Release 需单独授权。
+- 分支：`codex/douyin-dual-engine`；本轮稳定性功能提交：`1d2d5cb`。
+- 功能提交和紧随的交接文档同步提交已一起推送，Draft PR #2 已更新。
+- 未创建 `v0.2.0` tag 或 Release；发布动作仍需老板单独授权。
 
 ### 验收数据清理
 
