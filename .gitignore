@@ -4,6 +4,9 @@ data/
 node_modules/
 dist/
 coverage/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 .superpowers/
 backend/nas-downloader
 frontend/dist/

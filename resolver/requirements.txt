@@ -1,0 +1,4 @@
+douyin-downloader @ https://github.com/jiji262/douyin-downloader/archive/b73c22a695eaf8dbc910b403a7f3d8f0ae2236a2.zip
+fastapi==0.138.1
+uvicorn==0.40.0
+pydantic==2.12.5

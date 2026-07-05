@@ -40,6 +40,14 @@ If an AI worker is close to quota, context, time, or execution limit, stop featu
 
 This rule exists so Claude, DeepSeek, Codex, or another worker can continue without relying on chat history.
 
+## 子 Agent 额度纪律
+
+- 需要并行实现、独立规格审查或代码质量审查时可以使用子 Agent。
+- 同一个未完成任务不得重复创建多个同职责子 Agent；等待超时不等于任务失败，先检查原 Agent 状态。
+- 同一任务的修复和复审优先恢复、复用原 Agent，只有原 Agent 明确失败、容量不可用或无法恢复时才替换。
+- 子 Agent 完成、失败或不再需要后立即释放，避免占用并发槽位和 5 小时订阅额度。
+- 额度不足时不得靠重复创建 Agent 续跑；立即执行上方 Low Quota / Session Handoff Rule。
+
 ## Naming
 
 - Go packages use short lowercase names.
@@ -61,6 +69,13 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 - Frontend: `cd frontend && npm run build`
 - Full local smoke: `docker compose -f deploy/docker-compose.yml config`
 - User-facing flows must be verified by clicking the actual UI buttons in a browser before claiming completion. API scripts are useful for diagnosis, but they are not enough for final acceptance of login, parsing, queueing, downloading, deleting, or file-library behavior.
+
+## SQLite 数据安全
+
+- 后端容器运行期间，禁止从 macOS 宿主机或另一个进程直接打开 `data/app.db`、`data/app.db-wal` 或 `data/app.db-shm`，包括只读 `sqlite3` 查询。
+- 在线排查优先使用应用 API 和容器日志。确需检查 SQLite 时，先停止后端容器并确认进程退出，再复制数据库及 WAL/SHM 文件到独立目录后检查副本。
+- 重建、恢复或替换数据库前必须保留原文件，并取得老板明确授权；恢复产物放在忽略提交的 `data/recovery/`。
+- NAS 部署必须避免让宿主机文件管理器、索引器或其他 SQLite 工具直接访问运行中的数据库文件。
 
 ## Boundaries
 

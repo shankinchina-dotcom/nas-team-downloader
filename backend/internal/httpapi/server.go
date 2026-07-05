@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -27,14 +28,20 @@ import (
 type Server struct {
 	cfg      config.Config
 	store    *db.Store
-	parser   *parser.Service
+	parser   parserService
 	worker   *download.Manager
 	files    *storage.Store
 	rules    *rules.Service
 	sessions *auth.SessionManager
 }
 
-func NewServer(cfg config.Config, store *db.Store, parserSvc *parser.Service, worker *download.Manager, files *storage.Store, rulesSvc *rules.Service) *Server {
+type parserService interface {
+	Parse(context.Context, []string) ([]parser.Resource, error)
+	Status(context.Context) parser.ResolverStatus
+	CheckUpdate(context.Context) parser.ResolverUpdateStatus
+}
+
+func NewServer(cfg config.Config, store *db.Store, parserSvc parserService, worker *download.Manager, files *storage.Store, rulesSvc *rules.Service) *Server {
 	return &Server{
 		cfg:      cfg,
 		store:    store,
@@ -62,6 +69,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/quota", s.requireAuth(s.handleQuota))
 	mux.HandleFunc("/api/rules/check-update", s.requireAuth(s.handleRuleCheck))
 	mux.HandleFunc("/api/rules/update", s.requireAuth(s.handleRuleUpdate))
+	mux.HandleFunc("/api/resolvers/douyin/status", s.requireAuth(s.handleDouyinResolverStatus))
+	mux.HandleFunc("/api/resolvers/douyin/check-update", s.requireAuth(s.handleDouyinResolverCheckUpdate))
 	mux.HandleFunc("/", s.handleHealth)
 	return withCORS(mux)
 }
@@ -129,7 +138,8 @@ func (s *Server) handleParse(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	resources, err := s.parser.Parse(r.Context(), req.Links)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		status, message := parseErrorResponse(err)
+		writeError(w, status, message)
 		return
 	}
 	writeJSON(w, http.StatusOK, resources)
@@ -364,6 +374,36 @@ func (s *Server) handleRuleUpdate(w http.ResponseWriter, r *http.Request, user d
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleDouyinResolverStatus(w http.ResponseWriter, r *http.Request, user db.User) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.parser.Status(r.Context()))
+}
+
+func (s *Server) handleDouyinResolverCheckUpdate(w http.ResponseWriter, r *http.Request, user db.User) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.parser.CheckUpdate(r.Context()))
+}
+
+func parseErrorResponse(err error) (int, string) {
+	code := parser.ErrorCode(err)
+	switch code {
+	case parser.ErrorCookieRequired:
+		return http.StatusConflict, code
+	case parser.ErrorResolverUnavailable:
+		return http.StatusBadGateway, code
+	case parser.ErrorDetailUnavailable:
+		return http.StatusBadRequest, code
+	default:
+		return http.StatusBadRequest, err.Error()
+	}
 }
 
 type authHandler func(http.ResponseWriter, *http.Request, db.User)

@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,7 +14,27 @@ import (
 
 	"nas-downloader/backend/internal/config"
 	"nas-downloader/backend/internal/db"
+	"nas-downloader/backend/internal/parser"
 )
+
+type fakeParserService struct {
+	resources []parser.Resource
+	parseErr  error
+	status    parser.ResolverStatus
+	update    parser.ResolverUpdateStatus
+}
+
+func (f fakeParserService) Parse(context.Context, []string) ([]parser.Resource, error) {
+	return f.resources, f.parseErr
+}
+
+func (f fakeParserService) Status(context.Context) parser.ResolverStatus {
+	return f.status
+}
+
+func (f fakeParserService) CheckUpdate(context.Context) parser.ResolverUpdateStatus {
+	return f.update
+}
 
 func TestDownloadContentDispositionUsesSafeUTF8Filename(t *testing.T) {
 	file := db.FileAsset{
@@ -119,7 +141,7 @@ func TestQuotaEndpointReturnsUsageAndQuota(t *testing.T) {
 
 	quotaBytes := int64(53687091200)
 	server := NewServer(config.Config{
-		SessionSecret:          "test-secret",
+		SessionSecret:         "test-secret",
 		DefaultUserQuotaBytes: quotaBytes,
 	}, store, nil, nil, nil, nil)
 	handler := server.Routes()
@@ -206,5 +228,150 @@ func TestBatchDeleteEndpoint(t *testing.T) {
 	}
 	if !body.OK || body.Deleted != 0 {
 		t.Fatalf("expected ok=true deleted=0, got ok=%v deleted=%d", body.OK, body.Deleted)
+	}
+}
+
+func TestDouyinResolverEndpointsRequireAuthAndStrictMethods(t *testing.T) {
+	server := NewServer(config.Config{SessionSecret: "test-secret"}, nil, fakeParserService{}, nil, nil, nil)
+	handler := server.Routes()
+
+	for _, request := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/api/resolvers/douyin/status", nil),
+		httptest.NewRequest(http.MethodPost, "/api/resolvers/douyin/check-update", nil),
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for %s, got %d", request.URL.Path, response.Code)
+		}
+	}
+
+	token := server.sessions.Create(db.User{ID: 7, Role: db.RoleMember})
+	for _, request := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/api/resolvers/douyin/status", nil),
+		httptest.NewRequest(http.MethodGet, "/api/resolvers/douyin/check-update", nil),
+	} {
+		request.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("expected 405 for %s %s, got %d", request.Method, request.URL.Path, response.Code)
+		}
+	}
+}
+
+func TestDouyinResolverStatusAndCheckUpdateEndpoints(t *testing.T) {
+	const currentRevision = "b73c22a695eaf8dbc910b403a7f3d8f0ae2236a2"
+	const latestRevision = "abc1234def567890abc1234def567890abc1234d"
+	parserSvc := fakeParserService{
+		status: parser.ResolverStatus{Configured: true, Healthy: true, Revision: currentRevision},
+		update: parser.ResolverUpdateStatus{
+			ResolverStatus: parser.ResolverStatus{Configured: true, Healthy: true, Revision: currentRevision},
+			LatestRevision: latestRevision, UpdateAvailable: true,
+		},
+	}
+	server := NewServer(config.Config{SessionSecret: "test-secret"}, nil, parserSvc, nil, nil, nil)
+	handler := server.Routes()
+	token := server.sessions.Create(db.User{ID: 7, Role: db.RoleMember})
+
+	statusRequest := httptest.NewRequest(http.MethodGet, "/api/resolvers/douyin/status", nil)
+	statusRequest.Header.Set("Authorization", "Bearer "+token)
+	statusResponse := httptest.NewRecorder()
+	handler.ServeHTTP(statusResponse, statusRequest)
+	if statusResponse.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", statusResponse.Code, statusResponse.Body.String())
+	}
+	var status parser.ResolverStatus
+	if err := json.NewDecoder(statusResponse.Body).Decode(&status); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if status != parserSvc.status {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+
+	updateRequest := httptest.NewRequest(http.MethodPost, "/api/resolvers/douyin/check-update", nil)
+	updateRequest.Header.Set("Authorization", "Bearer "+token)
+	updateResponse := httptest.NewRecorder()
+	handler.ServeHTTP(updateResponse, updateRequest)
+	if updateResponse.Code != http.StatusOK {
+		t.Fatalf("expected check update 200, got %d: %s", updateResponse.Code, updateResponse.Body.String())
+	}
+	var updateFields map[string]any
+	if err := json.Unmarshal(updateResponse.Body.Bytes(), &updateFields); err != nil {
+		t.Fatalf("decode update fields: %v", err)
+	}
+	if _, ok := updateFields["checkError"]; !ok {
+		t.Fatalf("update response must include checkError: %s", updateResponse.Body.String())
+	}
+	var update parser.ResolverUpdateStatus
+	if err := json.Unmarshal(updateResponse.Body.Bytes(), &update); err != nil {
+		t.Fatalf("decode update: %v", err)
+	}
+	if update.LatestRevision != latestRevision || !update.UpdateAvailable || !update.Healthy {
+		t.Fatalf("unexpected update: %+v", update)
+	}
+}
+
+func TestParseEndpointMapsDouyinErrorsWithoutLeakingDetails(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantError  string
+	}{
+		{
+			name:       "cookie required",
+			err:        fmt.Errorf("DOUYIN_COOKIE=do-not-leak: %w", &parser.ParseError{Code: parser.ErrorCookieRequired}),
+			wantStatus: http.StatusConflict,
+			wantError:  parser.ErrorCookieRequired,
+		},
+		{
+			name:       "resolver unavailable",
+			err:        fmt.Errorf("resolver secret: %w", &parser.ParseError{Code: parser.ErrorResolverUnavailable}),
+			wantStatus: http.StatusBadGateway,
+			wantError:  parser.ErrorResolverUnavailable,
+		},
+		{
+			name:       "detail unavailable",
+			err:        fmt.Errorf("DOUYIN_COOKIE=do-not-leak: %w", &parser.ParseError{Code: parser.ErrorDetailUnavailable}),
+			wantStatus: http.StatusBadRequest,
+			wantError:  parser.ErrorDetailUnavailable,
+		},
+		{
+			name:       "ordinary input",
+			err:        errors.New("no supported resources found"),
+			wantStatus: http.StatusBadRequest,
+			wantError:  "no supported resources found",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := NewServer(config.Config{SessionSecret: "test-secret"}, nil, fakeParserService{parseErr: tt.err}, nil, nil, nil)
+			token := server.sessions.Create(db.User{ID: 7, Role: db.RoleMember})
+			request := httptest.NewRequest(http.MethodPost, "/api/links/parse", strings.NewReader(`{"links":["https://www.douyin.com/video/123"]}`))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+
+			server.Routes().ServeHTTP(response, request)
+
+			if response.Code != tt.wantStatus {
+				t.Fatalf("expected %d, got %d: %s", tt.wantStatus, response.Code, response.Body.String())
+			}
+			bodyBytes := response.Body.Bytes()
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(bodyBytes, &body); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if body.Error != tt.wantError {
+				t.Fatalf("expected safe error %q, got %q", tt.wantError, body.Error)
+			}
+			bodyText := string(bodyBytes)
+			if strings.Contains(bodyText, "do-not-leak") || strings.Contains(bodyText, "resolver secret") {
+				t.Fatalf("response leaked sensitive text: %s", bodyText)
+			}
+		})
 	}
 }

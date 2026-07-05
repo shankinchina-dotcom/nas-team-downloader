@@ -67,7 +67,17 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
   const response = await fetch(path, { ...options, headers })
   const text = await response.text()
-  const data = text ? JSON.parse(text) : null
+  let data = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      throw new Error('服务器返回了无效数据')
+    }
+  }
   if (!response.ok) {
     throw new Error(data?.error || `HTTP ${response.status}`)
   }

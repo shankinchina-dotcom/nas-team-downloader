@@ -1,5 +1,51 @@
 # Project State
 
+## 最新交接状态（2026-07-05）
+
+当前开发位于隔离分支 `codex/douyin-dual-engine`。本轮稳定性功能提交为 `1d2d5cb`，已随本次 GitHub 同步推送并更新 Draft PR #2；抖音视频与图文已完成有效 Cookie 环境下的连续三轮浏览器按钮验收，可以进入 `v0.2.0` 发布准备阶段。
+
+### 本轮修复
+
+- 复现第二轮批量下载中的单任务 HTTP 403：配置 Resolver 后，Go 仍优先采用 SSR 返回的抖音临时 CDN 直链，导致部分任务绕过带 Cookie 的媒体代理。
+- 调整为 Resolver 已配置时优先并只采用 Resolver 资源；未配置 Resolver 时保留原生 SSR 兼容路径。
+- Resolver 请求遇到网络错误、HTTP 429 或未知 5xx 时最多尝试 3 次；`cookie_required`、`upstream_rejected`、`detail_unavailable` 等明确业务错误不重试，也不降级保存不可靠直链。
+- 新增并更新回归测试，覆盖 Resolver 优先、JSON/非 JSON 429 与 5xx、响应体断流、三次失败上限、业务错误不重试，以及视频和图文不降级为 SSR 临时直链。
+
+### 浏览器按钮验收
+
+- Mac Docker 独立项目：`nas-downloader-douyin`；地址：`http://localhost:8089/`。
+- 使用 19 个公开视频作品和 1 个公开图文作品，每轮都实际点击“自动识别”和“加入下载队列”，连续执行 3 轮。
+- 每轮解析均为 `20/20` 候选；累计任务 `60`、完成 `60`、错误 `0`、取消 `0`、运行中 `0`。
+- 文件库从 0 无刷新动态增长到 20、40、60，证明任务状态和文件列表轮询正常。
+- Cookie 只存在于忽略提交且权限受控的本机 `deploy/.env`，未输出到日志、文档或 Git。
+
+### 自动化验证
+
+- 后端：使用 `golang:1.23-alpine` 执行 `go test ./... -count=1`，全部通过。
+- Resolver：容器内执行 `pytest -q`，53 项通过，保留 1 条 Starlette/httpx 弃用警告。
+- 前端：`npm run build` 通过。
+- Docker：2026-07-05 使用仓库原始三个 Dockerfile 完成无缓存干净构建，后端、前端和 Resolver 新镜像均成功生成并重启。Resolver 健康，`GET /api/health` 返回成功，后端与前端在 `8089` 正常运行。
+
+### SQLite 事故与处理
+
+- 重建测试栈时，`data/app.db` 首页损坏并报 `file is not a database`；下载文件未丢失。
+- 事故前曾在 Linux 后端容器运行期间，从 macOS 宿主机直接打开同一个 WAL 数据库。该跨环境并发访问不能视为安全操作，现已写入 `AGENTS.md` 禁止重犯。
+- 经老板授权，损坏库、SQLite `.recover` 输出和检查库均保存在忽略提交的 `data/recovery/`，随后初始化全新测试库完成验收。
+- 2026-07-05 经老板明确授权，已通过页面确认流程和业务 API 删除新测试库的 60 个文件记录，清空 60 个终态任务，配额归零；另删除旧损坏库遗留的 39 个孤立下载文件。当前任务数、文件数和 `data/downloads/` 残留均为 0。
+
+### 已知风险
+
+- Sidecar 在响应头已转发后若 CDN 流中断，无法在同一 HTTP 响应中无损切换候选；Go 完整性校验会拒绝残片并重试，但仍可能重复命中同一候选。
+- 当前 SQLite 仍使用宿主机 bind mount。NAS 正式部署前应单独评估 named volume、停机备份和恢复演练，不能直接把本次 Mac 测试数据迁到 NAS。
+- 原始 Dockerfile 干净构建风险已关闭；NAS 部署仍需在目标架构上重新构建或使用匹配架构的镜像，并完成停机备份和恢复演练。
+
+### 下一步（严格按顺序）
+
+1. 将 Draft PR #2 标记为可审查并合并到 `main`。
+2. 在 `main` 记录合并提交和发布状态并推送。
+3. 创建 `v0.2.0` tag 和 GitHub Release。
+4. 发布完成后开始下一个必选渠道“微信视频号”；小红书排在其后。
+
 ## 最新交接状态（2026-06-28）
 
 PR #1 已合并到 `main`，v0.1.0 已定版发布。

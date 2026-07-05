@@ -43,7 +43,7 @@ func main() {
 
 	fileStore := storage.New(cfg.DownloadDir)
 	ruleSvc := rules.NewService(store, cfg.RuleUpdateURL)
-	parseSvc := parser.NewService(ruleSvc)
+	parseSvc := parser.NewService(ruleSvc, cfg.DouyinResolverURL)
 	worker := download.NewManager(store, fileStore, cfg.MaxConcurrentDownloads, cfg.FileRetentionDays)
 	worker.Start(context.Background())
 
