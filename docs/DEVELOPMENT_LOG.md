@@ -464,3 +464,11 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - 页面最终显示任务数 0、文件数 0，配额 `usedBytes=0`。
 - 旧测试库损坏后遗留 39 个无数据库记录的孤立下载文件，合计 1,063,028,497 字节；按本次“全部清理”授权删除。
 - `data/downloads/` 最终文件数 0、子目录数 0；`data/recovery/` 中的损坏数据库与恢复产物不属于下载文件，按恢复记录要求保留。
+
+### PR 合并与 v0.2.0 发布
+
+- Draft PR #2 标记为可审查后合并到 `main`，合并提交为 `6df097c`。
+- 发布前重新执行 Go 全量测试与 `go vet`、前端 12 项测试和生产构建、Resolver 53 项测试、Compose 配置检查，全部通过；Resolver 保留 1 条 Starlette/httpx 弃用警告。
+- 使用仓库原始三个 Dockerfile 完成无缓存干净构建，三容器重启后健康接口正常，任务数、文件数和下载目录残留均为 0。
+- 创建并推送 `v0.2.0` tag，发布 GitHub Release：<https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.2.0>。
+- `v0.2.0` 支持 B 站、直链和抖音公开视频/图文；下一渠道为微信视频号，小红书排在其后。
