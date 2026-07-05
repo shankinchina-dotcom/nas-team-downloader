@@ -59,7 +59,7 @@ This rule exists so Claude, DeepSeek, Codex, or another worker can continue with
 ## Versioning
 
 - 每完成一个渠道的视频链接解析并通过浏览器闭环验证，即打一个 Git tag 并创建 GitHub Release。
-- 当前版本：`v0.1.0`（B 站 + 直链）。
+- 当前版本：`v0.2.0`（B 站 + 直链 + 抖音公开视频/图文）。
 - 后续渠道顺序：抖音 → 微信视频号 → 小红书。
 - 新版本流程：实现 → 测试 → Docker 重建 → 浏览器按钮验收 → 更新文档 → 升版打 tag → 推送。
 
