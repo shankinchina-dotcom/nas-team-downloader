@@ -2,11 +2,17 @@
 
 ## 2026-07-13
 
+### 文档校对：push 状态补齐
+
+- 老板询问文档是否更新完整；核对后发现交接段仍写「未 push」，与事实不符。
+- 已 push：`origin/main` @ `c321f7e`（含 XHS-Downloader 集成 + 5 条失败交接）。
+- 本条修正 `PROJECT_STATE` / 本日志中的 Git 状态；**live 5 条未过**仍是当前阻塞。
+
 ### 交接：文档更新，下一 agent 接手小红书 live
 
 - 老板要求：更新项目文档，后续其他 agent 继续。
 - 已写清：集成完成项、**5 条实网 0/5** 证据、下一 agent 排查顺序与红线（见 `PROJECT_STATE` 文首）。
-- 未 push、未 tag、未改业务代码（本条仅文档）。
+- 随后老板授权 **push 完成**（见上条）；未 tag、未 Release。
 
 ### 小红书：5 条实网验收失败（XHS-Downloader 路径）
 
@@ -25,7 +31,7 @@
 - 验证：`go test ./...` 通过；`xhs-resolver` healthy；backend 已重建且 `XHS_RESOLVER_URL` 生效。
 - Live：见上条 5 条失败记录。
 - 合规：`xhs-resolver/THIRD_PARTY_NOTICES.md`（GPL-3.0）。
-- 关键 commit：`658f07b`、`71b9c84`；未 push、未打 v0.4.0。
+- 关键 commit：`658f07b`、`71b9c84`；其后已 push 至 origin；未打 v0.4.0。
 
 ### 小红书：GitHub 高星方案调研 → 改接 XHS-Downloader
 
@@ -35,8 +41,7 @@
   - xpzouying/xiaohongshu-mcp（~14.6k★，Go，更新很新）：MCP 向，下载契约次优
   - putyy/res-downloader：MITM，与项目边界不符
 - 集成设计已写：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`
-- 下一步实施：`xhs-resolver` 容器 + Go 调 `/xhs/detail` + ≥3 条网页批量验收
-- 未开始写集成代码；未 push/tag
+- 后续已实施接线（见上方「接入 XHS-Downloader 旁路」）；live 验收仍未通过。
 
 ### 小红书 Gate B：匿名 SSR 失败 + Cookie 方案 B
 

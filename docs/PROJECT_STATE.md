@@ -12,8 +12,8 @@
 | 分支 | `main` |
 | 已发布 tag | **`v0.3.0`**（B 站 + 直链 + 抖音 + 视频号） |
 | Release | https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.3.0 |
-| 本地 HEAD（交接时） | 以 `git log -1` 为准；含 XHS-Downloader 集成相关 commit |
-| 与 origin | **ahead 多笔未 push**（含小红书集成）；**未授权勿 push** |
+| 本地 HEAD | `c321f7e`（`docs: 交接小红书 XHS-Downloader 状态与 5 条失败证据`） |
+| 与 origin | **已同步**（老板授权后已 `git push origin main`，`12c7ad1..c321f7e`） |
 | Cookie | `deploy/secrets/xhs_cookie`、`wechat_sph_cookie` **忽略提交，勿读勿打印** |
 
 ### 下一 agent 必读顺序
@@ -55,7 +55,7 @@
 3. 在 xhs-resolver 容器内直接 POST /xhs/detail，对照 message/data
 4. 查上游 Volume/settings.json、User-Agent、代理；必要时对照 XHS-Downloader README Cookie 教程
 5. 单条成功后再测 5 条批量；网页按钮验收 ≥3 或 ≥5
-6. 文档更新 + 老板授权后再 push / 谈 v0.4.0
+6. 文档更新；**代码已在 origin/main**；live 通过后老板授权再谈 v0.4.0 tag/Release
 ```
 
 **可选备选（仅 live 长期失败时再评估）**
@@ -75,19 +75,19 @@
 
 ### 续作红线
 
-- 不 push / 不 tag / 不 Release，除非老板当轮明确授权。
+- 不 force-push / 不 tag / 不 Release，除非老板当轮明确授权（常规 push 已完成至 `c321f7e`）。
 - 不读运行中 SQLite；不提交、不打印 secrets / Cookie。
 - 不改 Cloudflare / 生产反代，除非老板明确要求。
 
-## 当前决策：小红书走 XHS-Downloader（实现已合入本地）
+## 当前决策：小红书走 XHS-Downloader（已在 origin/main）
 
 - 方向：JoeanAmier/XHS-Downloader 旁路，不要再主推自研 SSR 批量。
 - 设计：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`
-- 实现 commit：`658f07b`（feat 旁路）+ `71b9c84`（config 测试）；其后还有文档 commit。
+- 实现 commit：`658f07b`（feat 旁路）+ `71b9c84`（config 测试）+ `c321f7e`（交接文档）；**已 push**。
 
-## 小红书 Gate A（Go 原生解析 + 审查修复，已本地 commit）（2026-07-13）
+## 小红书 Gate A（Go 原生解析 + 审查修复）（2026-07-13）
 
-- 状态：**Gate A 完成并本地 commit** `04a4721`；**未 push**；**真实样本 Gate 暂停**。
+- 状态：Gate A 完成（`04a4721`，**已随后续提交 push 到 origin**）；其后改接 XHS-Downloader，SSR 仅 fallback。
 - 实现：`backend/internal/parser/xhs.go` + `xhs_test.go`；`parser.go` 用 `isXhsHost` 整站分流 + `parseLinkKey` 去重。
 - 能力：`xiaohongshu.com` / `xhslink.com`；路径 explore / discovery/item / user/profile；短链 ≤5 跳；`__INITIAL_STATE__` 类 marker；视频 1 条 / 图文 N 条；登录墙 `cookie_required`；无媒体不降级 `type=page`。
 - 审查修复：C1 整站分流；C2 视频禁止封面回落；I1 sanitize 数组 undefined；I2 多 key map 无 expected 失败；I4 headers 独立 map。
@@ -119,9 +119,9 @@
 ### 当前下一步（严格按顺序）
 
 1. ~~v0.3.0 定版~~ → 已完成。
-2. ~~小红书 XHS-Downloader 接线~~ → 本地已完成。
-3. **小红书 live**：修好上游「获取数据失败」，完成 **≥5 条** 解析+下载验收（见文首交接）。
-4. 老板授权后 push；再谈 `v0.4.0`。
+2. ~~小红书 XHS-Downloader 接线 + push~~ → 已完成（origin `c321f7e`）。
+3. **小红书 live（当前唯一阻塞）**：修好上游「获取数据失败」，完成 **≥5 条** 解析+下载验收（见文首交接）。
+4. live 通过后，老板授权再谈 `v0.4.0` tag/Release。
 5. NAS / 安全小补丁可并行，但不阻塞小红书 live（除非老板改优先级）。
 
 ### 本阶段明确延后
