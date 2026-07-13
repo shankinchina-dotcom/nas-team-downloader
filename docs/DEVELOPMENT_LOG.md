@@ -2,6 +2,16 @@
 
 ## 2026-07-13
 
+### 四渠道网页按钮回归（下载跑通第 1 步）
+
+- 目标：直链 / B 站 / 抖音 / 视频号各 1 条真实 UI 闭环。
+- 栈状态：`deploy-*` 三容器 Up；前端 `8088` 与 `/api/health` 正常；Resolver 健康且视频号 Cookie 已配置。本 worktree 无 `deploy/.env` 文件，但运行中容器环境可用。
+- 直链媒体：宿主机 `python3 -m http.server 10002` 提供 `/tmp/nas-dl-media/demo.mp4`，容器经 `host.docker.internal:10002` 访问。
+- UI：临时 Playwright + 本机 Chrome 点击登录、「自动识别」、「加入下载队列」；不手工刷新等待任务完成。
+- 结果：`#332` 直链、`#333` B 站、`#334` 抖音、`#335` 视频号 全部 `done / 100%`；文件数 0→4；错误均为 `-`。
+- API 复核：`/api/tasks` 4 条 done，`/api/files` 4 条，配额 usedBytes 增长。
+- 未清理测试数据、未改代码业务逻辑、未 push/tag/release；仅同步进度文档。
+
 ### Gate 1–4：下载跑通阶段收口（子代理实现 + 主控闸口审核）
 
 老板授权「开始做吧」后按闸口推进；每个闸口主控审核通过后再进入下一闸。
