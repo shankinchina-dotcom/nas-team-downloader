@@ -16,6 +16,8 @@ Before making changes, read these files in order:
 2. `docs/PROJECT_STATE.md`
 3. `docs/DEVELOPMENT_LOG.md`
 4. `docs/GITHUB_SYNC.md`
+5. **`docs/XHS_STATUS.md`（小红书专用：代码地图、问题记录、失败证据、下一 agent 步骤）**  
+   — 凡涉及小红书 / XHS / xhs-resolver / XHS-Downloader，**必须先读此文件**，不要只在长日志里搜关键词。
 
 Then run a non-mutating status check:
 

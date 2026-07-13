@@ -1,8 +1,13 @@
 # Project State
 
+> **小红书（XHS）专档（必读）：[`docs/XHS_STATUS.md`](./XHS_STATUS.md)**  
+> 含：代码文件地图、关键 commit、5 条 live 失败证据、下一 agent 排查步骤。  
+> 不要只在本文或 `DEVELOPMENT_LOG` 里「扫一眼」——小红书开发与问题记录以 `XHS_STATUS.md` 为准。
+
 ## 会话交接（2026-07-13 深夜，给下一 agent）
 
-老板要求：**更新文档，后续其他 agent 接手。**
+老板要求：**更新文档，后续其他 agent 接手。**  
+后续补充：另一 agent 反映「项目文档里看不到小红书开发与问题记录」——已新增独立专档并写入 `AGENTS.md` 启动清单。
 
 ### 仓库与版本
 
@@ -12,8 +17,8 @@
 | 分支 | `main` |
 | 已发布 tag | **`v0.3.0`**（B 站 + 直链 + 抖音 + 视频号） |
 | Release | https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.3.0 |
-| 本地 HEAD | `c321f7e`（`docs: 交接小红书 XHS-Downloader 状态与 5 条失败证据`） |
-| 与 origin | **已同步**（老板授权后已 `git push origin main`，`12c7ad1..c321f7e`） |
+| 本地 HEAD | 见本轮「文档可发现性」提交（含 `docs/XHS_STATUS.md`） |
+| 与 origin | push 后应与 `origin/main` 同步 |
 | Cookie | `deploy/secrets/xhs_cookie`、`wechat_sph_cookie` **忽略提交，勿读勿打印** |
 
 ### 下一 agent 必读顺序
@@ -21,10 +26,11 @@
 ```text
 1. AGENTS.md
 2. docs/PROJECT_STATE.md（本文）
-3. docs/DEVELOPMENT_LOG.md
-4. docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md
-5. git status -sb && git log -10 --oneline
-6. docker compose -f deploy/docker-compose.yml ps
+3. docs/XHS_STATUS.md          ← 小红书代码 + 问题 + 失败证据（专档）
+4. docs/DEVELOPMENT_LOG.md    ← 时间线流水（小红书条目在 2026-07-13 段顶部）
+5. docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md
+6. git status -sb && git log -10 --oneline
+7. docker compose -f deploy/docker-compose.yml ps
 ```
 
 ### 下一 agent：小红书优先任务（未完成）

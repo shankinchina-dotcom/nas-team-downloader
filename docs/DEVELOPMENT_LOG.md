@@ -1,6 +1,21 @@
 # Development Log
 
+> **小红书开发与问题专档：[`docs/XHS_STATUS.md`](./XHS_STATUS.md)**  
+> 代码地图、失败证据、下一 agent 步骤以专档为准；本日志保留时间线流水。
+
 ## 2026-07-13
+
+### 文档可发现性：小红书专档 + AGENTS 入口
+
+- **问题**：另一 agent 读项目文档时「没看到小红书代码开发及问题记录」。
+- **根因**：
+  1. 记录已写在 `PROJECT_STATE` 文首与本日志 `2026-07-13` 段，但埋在长文里，无独立入口；
+  2. 本地曾建 `docs/XHS_STATUS.md` 但**未 commit/push**，远端 agent 根本拉不到；
+  3. `AGENTS.md` 启动清单只有 4 个通用文件，未点名小红书专档。
+- **修复**：
+  - 入库 `docs/XHS_STATUS.md`（代码地图 + 5 条 0/5 证据 + 排查步骤）；
+  - `AGENTS.md` 启动清单第 5 项强制读 `XHS_STATUS.md`；
+  - `PROJECT_STATE` / 本日志文首加显式链接。
 
 ### 文档校对：push 状态补齐
 
