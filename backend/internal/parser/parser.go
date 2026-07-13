@@ -42,11 +42,12 @@ type Resource struct {
 }
 
 type Service struct {
-	rules           RuleProvider
-	client          *http.Client
-	resolverClient  *http.Client
-	resolverURL     string
-	bilibiliAPIBase string
+	rules             RuleProvider
+	client            *http.Client
+	resolverClient    *http.Client
+	resolverURL       string
+	wechatResolverURL string
+	bilibiliAPIBase   string
 }
 
 const (
@@ -100,6 +101,10 @@ func NewService(rules RuleProvider, resolverURL string) *Service {
 		resolverURL:     strings.TrimRight(strings.TrimSpace(resolverURL), "/"),
 		bilibiliAPIBase: "https://api.bilibili.com",
 	}
+}
+
+func (s *Service) SetWechatResolverURL(url string) {
+	s.wechatResolverURL = strings.TrimRight(strings.TrimSpace(url), "/")
 }
 
 func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, error) {
@@ -186,12 +191,20 @@ func parseLinkKey(link string, parsed *url.URL) string {
 			return "douyin:" + reference.Type + ":" + reference.ID
 		}
 	}
+	if parsed != nil && isWechatSphURL(parsed) {
+		if id, ok := extractWechatExportID(parsed); ok {
+			return "wechat:sph:" + id
+		}
+	}
 	return link
 }
 
 func (s *Service) parseLink(ctx context.Context, link string, parsed *url.URL, rules RuleSet) ([]Resource, error) {
 	if isDouyinHost(parsed.Hostname()) {
 		return s.parseDouyinWithFallback(ctx, parsed)
+	}
+	if isWechatSphURL(parsed) {
+		return s.parseWechatWithFallback(ctx, parsed)
 	}
 	if direct, ok := directResource(link, "direct"); ok {
 		return []Resource{direct}, nil

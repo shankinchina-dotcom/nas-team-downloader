@@ -3,8 +3,12 @@ services:
     build:
       context: ../resolver
     restart: unless-stopped
+    user: "${RESOLVER_UID:-1000}:${RESOLVER_GID:-1000}"
     environment:
       DOUYIN_COOKIE: ${DOUYIN_COOKIE:-}
+      WECHAT_SPH_COOKIE_FILE: /run/secrets/wechat_sph_cookie
+    volumes:
+      - ./secrets:/run/secrets:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
       interval: 30s
@@ -28,6 +32,7 @@ services:
       DEFAULT_USER_QUOTA_BYTES: ${DEFAULT_USER_QUOTA_BYTES:-53687091200}
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-30}
       DOUYIN_RESOLVER_URL: http://douyin-resolver:8090
+      WECHAT_RESOLVER_URL: http://douyin-resolver:8090
     volumes:
       - ../data:/data
     depends_on:

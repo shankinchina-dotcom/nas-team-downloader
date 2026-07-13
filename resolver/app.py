@@ -5,6 +5,7 @@ from pydantic import BaseModel, HttpUrl
 from starlette.responses import StreamingResponse
 
 from service import ResolverError, ResolverService
+from wechat_service import WechatResolverError, WechatResolverService
 
 
 class ResolverServiceProtocol(Protocol):
@@ -19,11 +20,20 @@ class ResolverServiceProtocol(Protocol):
     ) -> StreamingResponse: ...
 
 
+class WechatResolverServiceProtocol(Protocol):
+    async def health(self) -> dict[str, Any]: ...
+
+    async def resolve(self, url: str, base_url: str) -> dict[str, Any]: ...
+
+
 class ResolveRequest(BaseModel):
     url: HttpUrl
 
 
-def create_app(service: ResolverServiceProtocol) -> FastAPI:
+def create_app(
+    service: ResolverServiceProtocol,
+    wechat_service: WechatResolverServiceProtocol | None = None,
+) -> FastAPI:
     app = FastAPI()
 
     @app.get("/health")
@@ -54,7 +64,27 @@ def create_app(service: ResolverServiceProtocol) -> FastAPI:
     async def upstream_check():
         return await service.check_upstream()
 
+    if wechat_service is not None:
+        @app.get("/wechat/health")
+        async def wechat_health():
+            return await wechat_service.health()
+
+        @app.post("/wechat/resolve")
+        async def wechat_resolve(payload: ResolveRequest, request: Request):
+            try:
+                return await wechat_service.resolve(
+                    str(payload.url), str(request.base_url).rstrip("/")
+                )
+            except WechatResolverError as exc:
+                status_code = 409 if exc.code == "cookie_required" else 502
+                raise HTTPException(
+                    status_code=status_code, detail=exc.code
+                ) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     return app
 
 
-app = create_app(ResolverService.from_env())
+wechat_service = WechatResolverService.from_env()
+app = create_app(ResolverService.from_env(), wechat_service=wechat_service)

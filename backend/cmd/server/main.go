@@ -44,6 +44,13 @@ func main() {
 	fileStore := storage.New(cfg.DownloadDir)
 	ruleSvc := rules.NewService(store, cfg.RuleUpdateURL)
 	parseSvc := parser.NewService(ruleSvc, cfg.DouyinResolverURL)
+	wechatURL := cfg.WechatResolverURL
+	if wechatURL == "" {
+		wechatURL = cfg.DouyinResolverURL // fallback: same resolver container
+	}
+	if wechatURL != "" {
+		parseSvc.SetWechatResolverURL(wechatURL)
+	}
 	worker := download.NewManager(store, fileStore, cfg.MaxConcurrentDownloads, cfg.FileRetentionDays)
 	worker.Start(context.Background())
 

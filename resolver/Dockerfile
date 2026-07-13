@@ -9,7 +9,7 @@ COPY build-requirements.lock requirements.lock ./
 RUN pip install --no-cache-dir --require-hashes -r build-requirements.lock
 RUN pip install --no-cache-dir --no-build-isolation --require-hashes -r requirements.lock
 
-COPY app.py service.py upstream.txt THIRD_PARTY_NOTICES.md ./
+COPY app.py service.py wechat_service.py upstream.txt THIRD_PARTY_NOTICES.md ./
 
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 USER app

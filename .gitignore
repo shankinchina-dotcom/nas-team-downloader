@@ -10,5 +10,6 @@ __pycache__/
 .superpowers/
 backend/nas-downloader
 frontend/dist/
+deploy/secrets/
 outputs/
 canvas/

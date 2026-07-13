@@ -14,6 +14,7 @@ type Config struct {
 	SessionSecret          string
 	RuleUpdateURL          string
 	DouyinResolverURL      string
+	WechatResolverURL      string
 	MaxConcurrentDownloads int
 	DefaultUserQuotaBytes  int64
 	FileRetentionDays      int
@@ -29,6 +30,7 @@ func Load() Config {
 		SessionSecret:          env("SESSION_SECRET", "change-this-secret"),
 		RuleUpdateURL:          env("RULE_UPDATE_URL", ""),
 		DouyinResolverURL:      env("DOUYIN_RESOLVER_URL", ""),
+		WechatResolverURL:      env("WECHAT_RESOLVER_URL", ""),
 		MaxConcurrentDownloads: envInt("MAX_CONCURRENT_DOWNLOADS", 3),
 		DefaultUserQuotaBytes:  envInt64("DEFAULT_USER_QUOTA_BYTES", 50*1024*1024*1024),
 		FileRetentionDays:      envInt("FILE_RETENTION_DAYS", 30),

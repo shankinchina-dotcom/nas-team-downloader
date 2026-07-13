@@ -1,5 +1,136 @@
 # Development Log
 
+## 2026-07-13
+
+### Gate 1–4：下载跑通阶段收口（子代理实现 + 主控闸口审核）
+
+老板授权「开始做吧」后按闸口推进；每个闸口主控审核通过后再进入下一闸。
+
+#### Gate 1：清除前端写死密码
+
+- 子代理将 `frontend/src/App.vue` 中 `username`/`password` 默认值改为 `''`（移除真实密码字面量）。
+- 主控回读确认无 `duoshao55` 等默认密钥；前端测试与 build 通过。
+- 未碰 secrets / SQLite / `.env`。
+
+#### Gate 2：视频号收口前自动化复验
+
+- 子代理只读验证（主控采信报告并对照状态）：
+  - Go 1.23 容器：`gofmt` 干净、`go test ./... -count=1` 通过、`go vet ./...` 通过。
+  - Resolver：`74 passed`，1 条既有 FastAPI/httpx 弃用警告。
+  - 前端：测试通过、生产构建通过。
+  - Compose：本机无 `deploy/.env`，无 env-file 的 `config` 可渲染；未打印密钥。
+- 未声称浏览器按钮验收；未 commit/push。
+
+#### Gate 3：任务/文件列表 200 条上限 UI 提示
+
+- 新增 `frontend/src/listLimits.ts`：`LIST_DISPLAY_LIMIT = 200`、`listLimitHint(count, limit)`。
+- `App.vue` 统计栏「任务数」「文件数」以及「下载任务」「文件库」标题：当列表长度 ≥ 200 时显示「仅显示最近 200 条」。
+- 未改后端 API、未做分页。
+- 主控复验：`cd frontend && npm test -- --run` → 5 files / 16 tests passed；`npm run build` 通过。
+
+#### Gate 4：文档同步与本地 commit
+
+- 更新 `docs/PROJECT_STATE.md` / `docs/DEVELOPMENT_LOG.md`：Gate 1–4 结论、下一步改为四渠道网页回归。
+- 本地 commit 包含：视频号解析与 Resolver、Cookie 文件与 Compose UID/GID、第三方声明、前端密码清理与 200 上限提示、相关文档与规格。
+- **未 push、未打 tag、未发 Release。**
+
+### 阶段目标调整：先跑通下载，暂不部署 NAS
+
+- 老板确认当前不以 NAS 部署为目标，优先把本机下载闭环跑通。
+- 完成一次全项目只读代码审查（含已发布主干 + 未提交视频号改动），结论写入 `docs/PROJECT_STATE.md`「当前阶段目标与优先级」。
+- **本阶段优先**：视频号工作区收口（授权后 commit）、清除前端写死密码、现有四渠道网页回归、列表 200 上限体验、按需失败重试；小红书在视频号稳定后再开。
+- **本阶段延后**：服务端重解析/URL 白名单/SSRF、完成时强制配额、密码哈希升级、默认密钥强制、限流、文件过期清理、抖音 Cookie 文件化、NAS 重建与备份演练、商业合规评估。
+- 审查中的安全项多为历史基线问题，不阻塞本机下载跑通；视频号 Gate 7-fix 功能质量维持「可收口」判断。
+- 本次仅更新文档，未改业务代码；未 commit、未 push、未打 tag、未发布 Release。
+
+### 微信视频号 Gate 7-fix 实现待主控验证
+
+- 按 TDD 增加 Resolver 空 Cookie 路由、URL 分流、两阶段请求和错误映射、完整原始视频 URL、Go Resolver 重试与响应契约、NAS UID/GID 配置和第三方声明测试。
+- 初始 Go 定向红灯明确发现三项缺陷：`weixin.qq.com/other?id=...` 被误分流、该链接实际调用视频号 Resolver、候选 URL 使完整 raw URL 被短 URL 替换。
+- Resolver 改为始终注册视频号路由；Python 与 Go 同步拒绝 `channels.weixin.com`，且 `weixin.qq.com` 仅接受 `/sph/<id>`。
+- 第二阶段先识别 HTTP 429/5xx 为 `upstream_unavailable` 后才解析 JSON；移除候选 URL 和按长度选择逻辑，响应与 Go 下载资源保持上游 `videoUrl` 的完整 query。
+- Compose Resolver 新增 `RESOLVER_UID`/`RESOLVER_GID` 非 root 用户覆盖，`.env.example` 与 NAS 文档写明 Linux `id -u`、`id -g`、`chown`、`0700/0600` 与 macOS Docker Desktop 的差异。未修改真实 `deploy/.env`、密钥目录、Cookie 或 SQLite。
+- 第三方声明保留原抖音内容，并新增 `ltaoo/wx_channels_download` 提交 `c317138dd1f071dcd66d3512cee6da166bd89881`、Copyright 2025 ltaoo、Commons Clause + MIT 原文与销售限制说明；文档明确不构成法律意见或保证。
+
+### Gate 7-fix 验证
+
+- RED：`docker run --rm -v "$PWD":/src -w /src/backend golang:1.23-alpine go test ./internal/parser -run 'Test(IsWechatSphURL|ParseLinkDoesNotRouteWeixinQueryIDToWechat|ParseWechatResolver)' -count=1` 失败，原因见上方三项分流和 URL 保留缺陷。
+- GREEN：同一 Go 定向命令通过；`docker run --rm -v "$PWD":/src -w /src/backend golang:1.23-alpine go test ./... -count=1` 完成并返回退出码 `0`。
+- Resolver：使用现有 Resolver 测试镜像，在容器 `/tmp` 临时安装已声明的 `pytest==9.1.1`、`httpx==0.28.1` 后执行 `python -m pytest -q -p no:cacheprovider`，结果 `74 passed`、1 条既有 FastAPI/httpx 弃用警告；未写入工作区、镜像或全局环境。
+- 未运行 Compose 重建、Linux UID/GID 实机模拟、前端构建或网页按钮验收；这些由 Codex 主控在 Gate 7 后续验证中执行。未 commit、未 push、未打 tag、未发布 Release。
+
+### Gate 7-fix Codex 主控返工与复验
+
+- 主控审核发现 UID/GID 使用 `app:app` 对跨 NAS 的可移植性不足，且第三方声明中的 Commons Clause 不是固定提交原文。先修改测试，定向执行得到 2 项预期红灯，再将 Compose 默认改为数字非 root `1000:1000`，并替换为上游固定提交的许可证原文；定向测试转为 `2 passed`。
+- NAS 文档改为读取并填写数字 UID/GID，不再向 `.env` 追加重复变量；视频号测试重载 `app` 模块后恢复原环境，避免污染后续测试；清理视频号实现中未使用的导入、常量和内部 headers。
+- Go：Go 1.23 容器完成 `gofmt` 检查、`go test ./... -count=1` 和 `go vet ./...`；首次使用 Alpine 登录 shell 导致镜像 PATH 被重置，改用普通 shell 后命令通过，该失败不是代码失败。
+- Resolver：临时容器 `74 passed`，保留 1 条既有 FastAPI/httpx 弃用警告；前端 4 个测试文件、12 项测试通过，生产构建通过；Compose、`git diff --check` 和密钥追踪检查通过。
+- 使用仓库原始三个 Dockerfile 完成无缓存构建，三个 Compose 服务强制重建并运行；Resolver 以 `uid=1000 gid=1000` 非 root 身份运行且能读只读 Cookie 文件，健康检查正常，后端 `/api/health` 返回成功。
+- Linux UID/GID 模拟：在最新 Resolver 镜像内创建属主 `1234:1234`、目录 `0700`、文件 `0600` 的测试 Cookie，降权到 `1234:1234` 后成功读取并解析；测试值不是真实 Cookie，临时容器退出后自动清理。
+- 网页真实点击登录、“自动识别”和“加入下载队列”；任务 `#331` 无刷新从 `queued / 0%` 变为 `done / 100%`，文件数从 188 增至 189，“视频号 2”渠道筛选仅显示两条视频号任务。未点击下载、删除或清空。
+- 当前待独立复审；未 commit、未 push、未打 tag、未发布 Release。
+
+### Gate 7-fix 独立复审
+
+- 复用原 `Sol 高` 审查 Agent 完成只读复审，结果为 Critical 0、Important 0，可进入下一发布闸门；审查完成后立即释放 Agent。
+- 收尾 3 项 Minor：NAS 管理员路径改为明确使用第 3 步记录的数字 UID/GID，避免重新执行 `id` 得到 `0:0`；Python 两阶段测试补齐 `User-Agent`、`Accept`、`Content-Type` 断言；中文许可证摘要补充“收费或取得其他对价”。
+- Minor 修正后 Resolver 全量仍为 `74 passed`；因许可证声明会复制进镜像，使用原 Dockerfile 再次无缓存重建并重启 Resolver，最终健康，后端健康接口正常。
+- Gate 7-fix 至此完成，仍未 commit、未 push、未打 tag、未发布 Release；这些操作属于下一闸门。
+
+### 微信视频号 Gate 6-browser 网页按钮验收
+
+- 在 `http://localhost:8088/` 登录管理台，基线为任务 200 条、文件 187 个；未清理或修改既有任务和文件。
+- 输入公开样本 `https://weixin.qq.com/sph/A9j0TTkdIW`，实际点击“自动识别”，得到 1 条 `wechat/video` 候选和真实作品标题。
+- 实际点击“加入下载队列”，全程未点击刷新。任务 `#330` 依次显示 `queued / 0%`、`running / 6%`，进度连续更新到 `95%` 后成为 `done / 100%`。
+- 文件数无刷新从 187 增长到 188，新文件大小为 24.2 MB。渠道标签自动显示“视频号 1、抖音 199”，点击“视频号 1”后任务筛选正确。
+- 任务总数保持 200 是列表显示上限导致旧任务被截断，不影响新任务创建和渠道计数。
+- 本闸门未执行文件下载、删除、任务清空、commit、push、tag、release 或 NAS 部署。
+
+### 微信视频号 Gate 6-fix
+
+- 经老板批准，将视频号 Cookie 从 `deploy/.env` 迁移到忽略提交的 `deploy/secrets/wechat_sph_cookie`；源变量已清空，目录权限为 `0700`、文件权限为 `0600`。
+- Resolver 新增文件式 Cookie 读取：文件存在时优先、空文件表示未配置、文件不存在时回退旧环境变量；限制为 64 KiB，读取和格式错误使用固定文案且不泄漏密钥。
+- Compose 删除视频号 Cookie 原文插值，改为只读挂载 `deploy/secrets/` 并传入文件路径；`DOUYIN_COOKIE` 保持原配置。
+- Resolver Dockerfile 补充复制 `wechat_service.py`，修复 `ModuleNotFoundError`。
+- 新增 7 项文件 Cookie 测试。执行 Agent先验证缺少读取函数的红灯，再实现并得到绿灯；Resolver 全量测试从 53 项增加到 60 项。
+- Codex 独立审核确认：Resolver 环境变量中不存在 `WECHAT_SPH_COOKIE` 原文，只存在文件路径变量；`/run/secrets` 为只读挂载；镜像包含微信模块；视频号健康接口显示 Cookie 已配置。
+
+### Gate 6-fix 验证
+
+- Go 1.23 容器：相关文件 `gofmt` 无差异，`go test ./... -count=1` 全部通过。
+- Resolver Python 3.12 临时容器：`60 passed`，保留 1 条 Starlette/httpx 弃用警告。
+- 前端：4 个测试文件、12 项测试通过，生产构建通过。
+- 原始三个 Dockerfile 构建和 `up -d --force-recreate` 成功；Resolver 健康，后端和前端运行。
+- 当前本机地址为 `http://localhost:8088/`；前端和 `/api/health` 正常，`/wechat/health` 正常。
+- 未执行网页按钮验收、commit、push、tag、release 或 NAS 部署。
+
+### 微信视频号 Gate 6 自动化与 Docker 审核
+
+- 执行 Agent 使用 Docker 中的 Go 1.23 完成格式和全量测试，Resolver 使用临时开发测试容器完成 53 项测试，前端完成 12 项测试和生产构建；Compose 配置检查退出 0。
+- 首次 Resolver 测试误用了不含 `pytest` 的生产镜像。Codex 审核后确认这是测试入口错误，不是代码失败，要求复用同一 Agent 改用 `requirements-dev.txt`，未重复创建同职责 Agent。
+- 仓库原始三个 Dockerfile 构建成功；`docker compose up -d --force-recreate` 失败，Resolver 容器进入重启状态，后端和前端停留在 `Created`。
+- Codex 独立查看容器状态和筛选后的异常日志，确认 Resolver 因镜像缺少 `wechat_service.py` 报 `ModuleNotFoundError`。
+- 同时确认 Compose 会把当前 Cookie 中的 `$...` 片段当成变量插值。未记录或输出 Cookie 值，但该行为会改变传入容器的 Cookie，必须在真实样本验收前处理。
+- Gate 6 未进入网页按钮验收。修复 Dockerfile属于新代码变更，修改 `.env` 或 Cookie 属于项目红线，均留待老板批准 Gate 6-fix。
+
+### 微信视频号 Gate 5B-fix2 最终修正
+
+- 复现 `TestParseLinkDoesNotRoutePublicAccountToWechat` 失败。根因不是公众号被错误分流，而是测试把通用规则返回的 `Platform: "wechat"` 误当成视频号 Resolver 调用证据。
+- 将公众号和非 `/sph/` 微信页面测试改为使用固定 HTML 响应，并直接统计视频号 Resolver transport 的调用次数，避免依赖公网页面内容和平台标签。
+- 对 `backend/internal/parser/parser.go`、`wechat.go` 和 `wechat_test.go` 执行 `gofmt`。
+- 在系统临时目录复制 `backend/` 并故意恢复宽泛主机分流；非 `/sph/` 微信页面测试检测到 Resolver 被调用 1 次并按预期失败，确认回归测试有效。工作区生产代码未为此验证而改动。
+
+### 验证
+
+- `docker run --rm -v "$PWD/backend":/src -w /src golang:1.23-alpine go test ./... -count=1`：全部通过。
+- 容器内 `gofmt -d` 检查：无差异。
+- `python3 -m py_compile resolver/app.py resolver/wechat_service.py`：通过。
+
+### 未执行
+
+- 未重建 Docker Compose，未进行网页按钮闭环验收；这些属于下一闸门 Gate 6。
+- 未 commit、未 push、未打 tag、未发布 Release。
+
 ## 2026-06-26
 
 ### Summary
@@ -472,3 +603,22 @@ Then rerun member isolation smoke to confirm `/api/tasks` and `/api/files` retur
 - 使用仓库原始三个 Dockerfile 完成无缓存干净构建，三容器重启后健康接口正常，任务数、文件数和下载目录残留均为 0。
 - 创建并推送 `v0.2.0` tag，发布 GitHub Release：<https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.2.0>。
 - `v0.2.0` 支持 B 站、直链和抖音公开视频/图文；下一渠道为微信视频号，小红书排在其后。
+
+## 2026-07-13
+
+### 网页端测试数据清理
+
+- 经老板明确授权，在 `http://localhost:8088/` 通过实际网页按钮清理测试数据。
+- 先选择“全部”渠道并点击“清空当前渠道”，任务列表从 200 条变为 0 条。
+- 文件库先点击“全选当页”，再点击“删除选中 (10)”，随后按页面重复同一按钮流程，直到文件库归零。
+- 最终页面显示：任务数 0、文件数 0、已用空间 0 B / 50.0 GB、运行中 0。
+- 未直接读取 SQLite，未使用命令行删除下载文件；本轮未改业务代码，未提交、未推送、未打 tag 或发布 Release。
+
+### 微信视频号 Gate 7 发布前终审
+
+- 在 Gate 6 自动化、Docker 和真实网页按钮验收通过后，启动独立 `Sol 高` 只读终审；审查完成后立即释放 Agent，没有重复创建同职责 Agent。
+- 终审未发现 Critical，但确认 7 项 Important，发布结论为阻塞；因此未创建分支、未提交、未 push、未打 `v0.3.0` tag、未发布 GitHub Release。
+- Codex 主控逐项复核确认：Linux NAS 的 UID/权限问题、空 Cookie 路由 404、`weixin.qq.com?id=` 分流过宽、第二阶段 429/5xx 错误映射、候选 URL 无真实故障切换和核心测试不足均成立。
+- 使用 GitHub 固定提交核对 `ltaoo/wx_channels_download`：许可证为 Commons Clause + MIT。公开发布前需补齐第三方版权和限制声明；若产品价值主要来自该软件功能，不得直接销售，商业化需单独评估或取得授权。
+- 本轮只做审查、外部许可证核对和中文进度源更新；未改业务代码、未读取 SQLite、未修改 `.env` 或 Cookie、未删除数据。
+- 下一步需经老板确认开启 `Gate 7-fix`，先写红灯测试，再完成边界修复、Linux NAS 权限模拟、全量验证和再次独立终审。

@@ -20,6 +20,25 @@
 
 打开 `http://localhost:8088`，完成登录、解析、加入队列和文件下载的按钮验收。
 
+视频号解析需要 Cookie 时，先创建只读挂载使用的本机密钥文件：
+
+```bash
+mkdir -p deploy/secrets
+chmod 700 deploy/secrets
+touch deploy/secrets/wechat_sph_cookie
+chmod 600 deploy/secrets/wechat_sph_cookie
+```
+
+使用本机安全文本编辑器把 Cookie 写入 `deploy/secrets/wechat_sph_cookie`。不要把 Cookie
+粘贴到命令行参数、终端日志、`deploy/.env` 或 Git。更新后只重建解析器：
+
+```bash
+/Applications/Docker.app/Contents/Resources/bin/docker compose \
+  --env-file deploy/.env \
+  -f deploy/docker-compose.yml \
+  up -d --build --force-recreate douyin-resolver
+```
+
 ## NAS 首次部署
 
 1. 将完整项目目录同步到 NAS，例如 `/volume1/docker/nas-team-downloader`。
@@ -29,7 +48,26 @@
 cp deploy/.env.example deploy/.env
 ```
 
-3. 编辑 NAS 上的 `deploy/.env`：
+3. 在 Linux NAS 上获取将读取 Cookie 文件的宿主机用户数字 UID/GID：
+
+```bash
+id -u
+id -g
+```
+
+把结果填写到 `deploy/.env` 已有的对应行。Resolver Compose 服务会用这两个值覆盖容器
+用户，始终以非 root 身份访问只读挂载；不要删除这两个变量或改为 `0`。例如当前 NAS
+用户的 UID/GID 分别为 `1026` 和 `100` 时，填写：
+
+```text
+RESOLVER_UID=1026
+RESOLVER_GID=100
+```
+
+macOS Docker Desktop 的绑定目录由 Desktop 虚拟机共享，本地开发通常可保留默认数字
+`1000:1000`；Linux NAS 直接采用宿主机文件权限，必须使用实际数字 UID/GID。
+
+4. 编辑 NAS 上的 `deploy/.env`：
 
 ```bash
 ADMIN_PASSWORD=<strong initial admin password>
@@ -41,19 +79,45 @@ DOUYIN_COOKIE=
 
 `DOUYIN_COOKIE` 只保存在 NAS 的 `deploy/.env`，不得提交到 Git，也不得粘贴到网页。
 
-4. 启动容器：
+5. 创建视频号 Cookie 密钥目录和文件，并令其属主与上一步 UID/GID 一致：
+
+```bash
+mkdir -p deploy/secrets
+chown 1026:100 deploy/secrets
+chmod 700 deploy/secrets
+touch deploy/secrets/wechat_sph_cookie
+chown 1026:100 deploy/secrets/wechat_sph_cookie
+chmod 600 deploy/secrets/wechat_sph_cookie
+```
+
+将示例中的 `1026:100` 替换为第 3 步记录并写入 `.env` 的数字 UID/GID。如果 NAS
+拒绝 `chown`，使用 NAS 管理员终端只执行这两条已替换数字的 `chown`；不要在管理员
+终端重新运行 `id -u`、`id -g`，也不要改成 `0:0` 或以 `root` 运行 Resolver。
+
+需要视频号解析时，使用 NAS 的安全文本编辑器写入
+`deploy/secrets/wechat_sph_cookie`。不要把 Cookie 粘贴到命令行参数、终端日志、
+`deploy/.env` 或 Git。留空文件表示不配置视频号 Cookie。
+
+更新 Cookie 后，重建解析器：
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml \
+  up -d --build --force-recreate douyin-resolver
+```
+
+6. 启动容器：
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
 ```
 
-5. 先通过局域网访问：
+7. 先通过局域网访问：
 
 ```text
 http://<nas-lan-ip>:8088
 ```
 
-6. 在 NAS 中配置反向代理：
+8. 在 NAS 中配置反向代理：
 
 ```text
 https://download.example.com -> http://127.0.0.1:8088

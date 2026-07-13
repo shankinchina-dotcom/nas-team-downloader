@@ -10,11 +10,12 @@ import {
   startResolverStatusLoad
 } from './resolverStatus'
 import { channelLabel, clearableTaskCount, filterTasksByPlatform, taskChannelOptions } from './taskChannels'
+import { LIST_DISPLAY_LIMIT, listLimitHint } from './listLimits'
 import { createTaskPoller } from './taskPolling'
 
 const user = ref<User | null>(null)
-const username = ref('admin')
-const password = ref('duoshao55')
+const username = ref('')
+const password = ref('')
 const invite = ref('')
 const authMode = ref<'login' | 'register'>('login')
 const links = ref('')
@@ -43,6 +44,8 @@ const hasActiveTasks = computed(() => tasks.value.some(task => ['queued', 'runni
 const taskChannels = computed(() => taskChannelOptions(tasks.value))
 const visibleTasks = computed(() => filterTasksByPlatform(tasks.value, selectedTaskPlatform.value))
 const currentClearableTaskCount = computed(() => clearableTaskCount(tasks.value, selectedTaskPlatform.value))
+const tasksListHint = computed(() => listLimitHint(tasks.value.length, LIST_DISPLAY_LIMIT))
+const filesListHint = computed(() => listLimitHint(files.value.length, LIST_DISPLAY_LIMIT))
 const usagePercent = computed(() => {
   if (quota.value.quotaBytes === 0) return 0
   return Math.min(100, (quota.value.usedBytes / quota.value.quotaBytes) * 100)
@@ -400,8 +403,16 @@ function errorMessage(err: unknown) {
     <template v-else>
       <section class="stats">
         <div class="stat"><span>解析候选</span><strong>{{ resources.length }}</strong></div>
-        <div class="stat"><span>任务数</span><strong>{{ tasks.length }}</strong></div>
-        <div class="stat"><span>文件数</span><strong>{{ files.length }}</strong></div>
+        <div class="stat">
+          <span>任务数</span>
+          <strong>{{ tasks.length }}</strong>
+          <small v-if="tasksListHint" class="list-limit-hint">{{ tasksListHint }}</small>
+        </div>
+        <div class="stat">
+          <span>文件数</span>
+          <strong>{{ files.length }}</strong>
+          <small v-if="filesListHint" class="list-limit-hint">{{ filesListHint }}</small>
+        </div>
         <div class="stat"><span>运行中</span><strong>{{ tasks.filter(t => t.status === 'running').length }}</strong></div>
       </section>
 
@@ -457,7 +468,7 @@ function errorMessage(err: unknown) {
       <section class="panel" data-testid="tasks-section">
         <div class="panel-title">
           <h2>下载任务</h2>
-          <span>{{ tasks.length }} 条</span>
+          <span>{{ tasks.length }} 条<span v-if="tasksListHint" class="list-limit-hint"> · {{ tasksListHint }}</span></span>
         </div>
         <div class="task-toolbar">
           <div class="task-channels" role="tablist" aria-label="任务渠道">
@@ -497,7 +508,7 @@ function errorMessage(err: unknown) {
       <section class="panel" data-testid="files-section">
         <div class="panel-title">
           <h2>文件库</h2>
-          <span>{{ files.length }} 个文件</span>
+          <span>{{ files.length }} 个文件<span v-if="filesListHint" class="list-limit-hint"> · {{ filesListHint }}</span></span>
         </div>
         <div class="quota-bar" v-if="quota.quotaBytes > 0">
           <div class="quota-fill" :class="usageClass" :style="{ width: usagePercent + '%' }"></div>
