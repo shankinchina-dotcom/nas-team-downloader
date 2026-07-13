@@ -15,6 +15,7 @@ type Config struct {
 	RuleUpdateURL          string
 	DouyinResolverURL      string
 	WechatResolverURL      string
+	XhsResolverURL         string
 	XhsCookieFile          string
 	XhsCookie              string
 	MaxConcurrentDownloads int
@@ -33,6 +34,7 @@ func Load() Config {
 		RuleUpdateURL:          env("RULE_UPDATE_URL", ""),
 		DouyinResolverURL:      env("DOUYIN_RESOLVER_URL", ""),
 		WechatResolverURL:      env("WECHAT_RESOLVER_URL", ""),
+		XhsResolverURL:         env("XHS_RESOLVER_URL", ""),
 		XhsCookieFile:          env("XHS_COOKIE_FILE", ""),
 		XhsCookie:              env("XHS_COOKIE", ""),
 		MaxConcurrentDownloads: envInt("MAX_CONCURRENT_DOWNLOADS", 3),

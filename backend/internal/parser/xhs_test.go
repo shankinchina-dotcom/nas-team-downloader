@@ -3,6 +3,7 @@ package parser
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -510,6 +511,302 @@ func TestLoadXhsCookieFileAndEnv(t *testing.T) {
 	got, err = LoadXhsCookie("", "  env_only  ")
 	if err != nil || got != "env_only" {
 		t.Fatalf("env only: got %q err=%v", got, err)
+	}
+}
+
+func TestResolveXhsViaDownloaderVideoSuccess(t *testing.T) {
+	var requests int
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Method != http.MethodPost || r.URL.Path != "/xhs/detail" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Content-Type"); got != "application/json" {
+			t.Fatalf("content-type = %q", got)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["url"] != "https://www.xiaohongshu.com/explore/"+xhsTestNoteID {
+			t.Fatalf("url payload = %#v", payload["url"])
+		}
+		if payload["download"] != false {
+			t.Fatalf("download = %#v, want false", payload["download"])
+		}
+		if payload["skip"] != false {
+			t.Fatalf("skip = %#v, want false", payload["skip"])
+		}
+		if _, ok := payload["cookie"]; ok {
+			t.Fatalf("cookie must be omitted when not configured: %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"message":"获取数据成功！",
+			"params":{},
+			"data":{
+				"作品类型":"视频",
+				"作品标题":"海边日落",
+				"作品ID":"`+xhsTestNoteID+`",
+				"下载地址":["`+xhsTestVideoURL+`"]
+			}
+		}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	resources, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if requests != 1 || len(resources) != 1 {
+		t.Fatalf("requests=%d resources=%+v", requests, resources)
+	}
+	got := resources[0]
+	if got.Platform != "xhs" || got.Type != "video" || got.URL != xhsTestVideoURL {
+		t.Fatalf("resource = %+v", got)
+	}
+	if got.Title != "海边日落" || got.Suffix != ".mp4" || got.ContentType != "video/mp4" {
+		t.Fatalf("metadata = %+v", got)
+	}
+	if got.Headers["User-Agent"] == "" || got.Headers["Referer"] != xhsReferer {
+		t.Fatalf("headers = %+v", got.Headers)
+	}
+}
+
+func TestResolveXhsViaDownloaderImageMultiSuccess(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"message":"获取数据成功！",
+			"params":{},
+			"data":{
+				"作品类型":"图文",
+				"作品标题":"旅行相册",
+				"作品ID":"`+xhsTestNoteID+`",
+				"下载地址":["`+xhsTestImage1+`","`+xhsTestImage2+`"]
+			}
+		}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	resources, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(resources) != 2 {
+		t.Fatalf("expected 2 images, got %d: %+v", len(resources), resources)
+	}
+	if resources[0].Type != "image" || resources[1].Type != "image" {
+		t.Fatalf("types = %q, %q", resources[0].Type, resources[1].Type)
+	}
+	if resources[0].URL != xhsTestImage1 || resources[1].URL != xhsTestImage2 {
+		t.Fatalf("urls = %q, %q", resources[0].URL, resources[1].URL)
+	}
+	if resources[0].Title != "旅行相册_01" || resources[1].Title != "旅行相册_02" {
+		t.Fatalf("titles = %q, %q", resources[0].Title, resources[1].Title)
+	}
+	if resources[0].Headers["Referer"] != xhsReferer || resources[1].Headers["Referer"] != xhsReferer {
+		t.Fatalf("headers missing referer")
+	}
+	// Independent header maps.
+	resources[0].Headers["Referer"] = "https://evil.example/"
+	if resources[1].Headers["Referer"] != xhsReferer {
+		t.Fatalf("shared headers map leaked")
+	}
+}
+
+func TestResolveXhsViaDownloaderNullDataError(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"message":"获取数据失败！","params":{},"data":null}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	_, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if ErrorCode(err) != ErrorDetailUnavailable {
+		t.Fatalf("error code = %q, want %q (err=%v)", ErrorCode(err), ErrorDetailUnavailable, err)
+	}
+}
+
+func TestResolveXhsViaDownloaderEmptyDownloadURLs(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"message":"获取数据成功！",
+			"params":{},
+			"data":{"作品类型":"图集","作品标题":"空","作品ID":"id1","下载地址":[]}
+		}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	_, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if ErrorCode(err) != ErrorDetailUnavailable {
+		t.Fatalf("error code = %q, want %q (err=%v)", ErrorCode(err), ErrorDetailUnavailable, err)
+	}
+}
+
+func TestResolveXhsViaDownloaderSendsCookie(t *testing.T) {
+	var gotCookie any
+	var gotHeaderCookie string
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaderCookie = r.Header.Get("Cookie")
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		gotCookie = payload["cookie"]
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"message":"ok",
+			"params":{},
+			"data":{
+				"作品类型":"视频",
+				"作品标题":"带cookie",
+				"作品ID":"`+xhsTestNoteID+`",
+				"下载地址":["`+xhsTestVideoURL+`"]
+			}
+		}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	svc.SetXhsCookie("a1=test; web_session=abc")
+	if _, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	}); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if gotCookie != "a1=test; web_session=abc" {
+		t.Fatalf("body cookie = %#v", gotCookie)
+	}
+	// Cookie is passed in JSON body per XHS-Downloader contract, not HTTP Cookie header.
+	if gotHeaderCookie != "" {
+		t.Fatalf("unexpected HTTP Cookie header: %q", gotHeaderCookie)
+	}
+}
+
+func TestResolveXhsViaDownloaderSpaceJoinedDownloadURLs(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// Upstream sometimes joins image URLs with spaces into one string.
+		_, _ = io.WriteString(w, `{
+			"message":"ok",
+			"params":{},
+			"data":{
+				"作品类型":"图集",
+				"作品标题":"拼接",
+				"作品ID":"`+xhsTestNoteID+`",
+				"下载地址":"`+xhsTestImage1+` `+xhsTestImage2+`"
+			}
+		}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	resources, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(resources) != 2 {
+		t.Fatalf("expected 2 images from space-joined string, got %d: %+v", len(resources), resources)
+	}
+	if resources[0].URL != xhsTestImage1 || resources[1].URL != xhsTestImage2 {
+		t.Fatalf("urls = %q, %q", resources[0].URL, resources[1].URL)
+	}
+}
+
+func TestResolveXhsViaDownloaderRetries429(t *testing.T) {
+	var attempts int
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		if attempts < 3 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"message":"rate limited","data":null}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{
+			"message":"ok",
+			"params":{},
+			"data":{
+				"作品类型":"视频",
+				"作品标题":"重试成功",
+				"作品ID":"`+xhsTestNoteID+`",
+				"下载地址":["`+xhsTestVideoURL+`"]
+			}
+		}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	resources, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if err != nil {
+		t.Fatalf("parse after retries: %v", err)
+	}
+	if attempts != 3 || len(resources) != 1 {
+		t.Fatalf("attempts=%d resources=%+v", attempts, resources)
+	}
+}
+
+func TestResolveXhsViaDownloaderCookieRequiredMessage(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"message":"请先登录后重试","params":{},"data":null}`)
+	}))
+	defer resolver.Close()
+
+	svc := NewService(stubRules{}, "")
+	svc.SetXhsResolverURL(resolver.URL)
+	_, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if ErrorCode(err) != ErrorCookieRequired {
+		t.Fatalf("error code = %q, want %q (err=%v)", ErrorCode(err), ErrorCookieRequired, err)
+	}
+}
+
+func TestParseXhsFallsBackToSSRWhenResolverURLEmpty(t *testing.T) {
+	// Existing SSR path still works when XHS_RESOLVER_URL is not configured.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertXhsRequestHeaders(t, r)
+		writeXhsHTML(w, xhsVideoFixtureHTML(xhsTestNoteID, "SSR回退", xhsTestVideoURL))
+	}))
+	defer server.Close()
+
+	svc := newXhsTestService(t, server)
+	// Explicit empty resolver URL.
+	svc.SetXhsResolverURL("")
+	resources, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if err != nil {
+		t.Fatalf("SSR fallback parse: %v", err)
+	}
+	if len(resources) != 1 || resources[0].Type != "video" || resources[0].Title != "SSR回退" {
+		t.Fatalf("unexpected SSR resources: %+v", resources)
 	}
 }
 

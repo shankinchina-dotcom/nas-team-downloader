@@ -1,11 +1,13 @@
 package parser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -174,6 +176,15 @@ func (s *Service) parseXhs(ctx context.Context, pageURL *url.URL) ([]Resource, e
 		return nil, &ParseError{Code: ErrorDetailUnavailable}
 	}
 
+	// Product (Compose) always sets XHS_RESOLVER_URL → JoeanAmier/XHS-Downloader only.
+	// Empty URL keeps SSR for unit tests / offline dev without sidecar.
+	if strings.TrimSpace(s.xhsResolverURL) != "" {
+		return s.resolveXhsViaDownloader(ctx, pageURL.String())
+	}
+	return s.parseXhsSSR(ctx, pageURL)
+}
+
+func (s *Service) parseXhsSSR(ctx context.Context, pageURL *url.URL) ([]Resource, error) {
 	client := *s.client
 	if client.Timeout <= 0 || client.Timeout > 15*time.Second {
 		client.Timeout = 15 * time.Second
@@ -723,4 +734,347 @@ func xhsHeaders() map[string]string {
 		"Referer":    xhsReferer,
 		"Accept":     "*/*",
 	}
+}
+
+const xhsDownloaderTimeout = 35 * time.Second
+const xhsDownloaderLimit = 4 * 1024 * 1024
+
+// xhsDownloaderResponse matches JoeanAmier/XHS-Downloader POST /xhs/detail
+// when download=false: Chinese keys on data, raw media URLs in 下载地址.
+type xhsDownloaderResponse struct {
+	Message string          `json:"message"`
+	Params  json.RawMessage `json:"params"`
+	Data    json.RawMessage `json:"data"`
+}
+
+func (s *Service) resolveXhsViaDownloader(ctx context.Context, rawURL string) ([]Resource, error) {
+	payload := map[string]any{
+		"url":      rawURL,
+		"download": false,
+		"skip":     false,
+	}
+	if cookie := strings.TrimSpace(s.xhsCookie); cookie != "" {
+		payload["cookie"] = cookie
+	}
+
+	for attempt := 0; attempt < 3; attempt++ {
+		status, body, err := s.requestXhsDownloaderJSON(ctx, payload)
+		if err != nil {
+			if (!retryableResolverStatus(status) && !retryableResolverRequestError(err)) || attempt == 2 {
+				return nil, &ParseError{Code: ErrorResolverUnavailable}
+			}
+			continue
+		}
+		if status < http.StatusOK || status >= http.StatusMultipleChoices {
+			if code := allowedResolverErrorCode(body); code != "" {
+				return nil, &ParseError{Code: code}
+			}
+			if messageSuggestsXhsCookieRequired(string(body)) {
+				return nil, &ParseError{Code: ErrorCookieRequired}
+			}
+			if !retryableResolverStatus(status) || attempt == 2 {
+				return nil, &ParseError{Code: ErrorResolverUnavailable}
+			}
+			continue
+		}
+
+		var resolved xhsDownloaderResponse
+		if err := json.Unmarshal(body, &resolved); err != nil {
+			return nil, &ParseError{Code: ErrorResolverUnavailable}
+		}
+		if len(resolved.Data) == 0 || string(resolved.Data) == "null" {
+			if messageSuggestsXhsCookieRequired(resolved.Message) || messageSuggestsXhsCookieRequired(string(body)) {
+				return nil, &ParseError{Code: ErrorCookieRequired}
+			}
+			return nil, &ParseError{Code: ErrorDetailUnavailable}
+		}
+
+		resources, ok := mapXhsDownloaderData(resolved.Data)
+		if !ok {
+			if messageSuggestsXhsCookieRequired(resolved.Message) {
+				return nil, &ParseError{Code: ErrorCookieRequired}
+			}
+			return nil, &ParseError{Code: ErrorDetailUnavailable}
+		}
+		return resources, nil
+	}
+	return nil, &ParseError{Code: ErrorResolverUnavailable}
+}
+
+func (s *Service) requestXhsDownloaderJSON(ctx context.Context, payload any) (int, []byte, error) {
+	endpoint, err := s.xhsResolverEndpoint("/xhs/detail")
+	if err != nil {
+		return 0, nil, err
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	client := s.xhsDownloaderHTTPClient()
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json")) {
+		return resp.StatusCode, nil, errors.New("xhs resolver returned non-JSON response")
+	}
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, xhsDownloaderLimit+1))
+	if err != nil {
+		return resp.StatusCode, nil, &url.Error{Op: "read", URL: endpoint, Err: err}
+	}
+	if len(responseBody) > xhsDownloaderLimit {
+		return resp.StatusCode, nil, errors.New("xhs resolver response exceeds 4 MiB")
+	}
+	return resp.StatusCode, responseBody, nil
+}
+
+func (s *Service) xhsDownloaderHTTPClient() *http.Client {
+	if s.resolverClient != nil {
+		client := *s.resolverClient
+		if client.Timeout <= 0 || client.Timeout < xhsDownloaderTimeout {
+			client.Timeout = xhsDownloaderTimeout
+		}
+		return &client
+	}
+	return &http.Client{Timeout: xhsDownloaderTimeout}
+}
+
+func (s *Service) xhsResolverEndpoint(endpointPath string) (string, error) {
+	base, err := url.Parse(s.xhsResolverURL)
+	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.User != nil {
+		return "", errors.New("invalid xhs resolver URL")
+	}
+	base.RawQuery = ""
+	base.Fragment = ""
+	base.RawPath = ""
+	base.Path = strings.TrimRight(base.Path, "/") + endpointPath
+	return base.String(), nil
+}
+
+func mapXhsDownloaderData(raw json.RawMessage) ([]Resource, bool) {
+	var data map[string]json.RawMessage
+	if json.Unmarshal(raw, &data) != nil || len(data) == 0 {
+		return nil, false
+	}
+
+	noteType := strings.TrimSpace(jsonRawString(data["作品类型"]))
+	title := firstNonEmpty(
+		strings.TrimSpace(jsonRawString(data["作品标题"])),
+		strings.TrimSpace(jsonRawString(data["作品ID"])),
+		"xhs",
+	)
+	downloadURLs := extractXhsDownloadURLs(data["下载地址"])
+	if len(downloadURLs) == 0 {
+		return nil, false
+	}
+
+	// 视频 → single video resource; 图文/图集 → image resources.
+	if isXhsDownloaderVideoType(noteType) {
+		videoURL := firstHTTPURL(downloadURLs)
+		if videoURL == "" {
+			return nil, false
+		}
+		return []Resource{{
+			Platform:    "xhs",
+			Type:        "video",
+			URL:         videoURL,
+			Title:       title,
+			Suffix:      ".mp4",
+			ContentType: "video/mp4",
+			Headers:     xhsHeaders(),
+		}}, true
+	}
+
+	// Default and explicit image types: treat as images.
+	if noteType == "" || isXhsDownloaderImageType(noteType) {
+		images := make([]xhsImage, 0, len(downloadURLs))
+		for _, u := range downloadURLs {
+			if firstHTTPURL([]string{u}) == "" {
+				continue
+			}
+			images = append(images, xhsImage{URLDefault: u, URL: u})
+		}
+		resources := xhsImageResources(images, title)
+		if len(resources) == 0 {
+			return nil, false
+		}
+		return resources, true
+	}
+
+	// Unknown type: try video if one URL looks like video, else images.
+	if len(downloadURLs) == 1 && looksLikeVideoURL(downloadURLs[0]) {
+		return []Resource{{
+			Platform:    "xhs",
+			Type:        "video",
+			URL:         firstHTTPURL(downloadURLs),
+			Title:       title,
+			Suffix:      ".mp4",
+			ContentType: "video/mp4",
+			Headers:     xhsHeaders(),
+		}}, true
+	}
+	images := make([]xhsImage, 0, len(downloadURLs))
+	for _, u := range downloadURLs {
+		if firstHTTPURL([]string{u}) == "" {
+			continue
+		}
+		images = append(images, xhsImage{URLDefault: u, URL: u})
+	}
+	resources := xhsImageResources(images, title)
+	if len(resources) == 0 {
+		return nil, false
+	}
+	return resources, true
+}
+
+func isXhsDownloaderVideoType(noteType string) bool {
+	noteType = strings.TrimSpace(noteType)
+	if noteType == "" {
+		return false
+	}
+	lower := strings.ToLower(noteType)
+	return noteType == "视频" || lower == "video" || strings.Contains(noteType, "视频")
+}
+
+func isXhsDownloaderImageType(noteType string) bool {
+	noteType = strings.TrimSpace(noteType)
+	if noteType == "" {
+		return false
+	}
+	lower := strings.ToLower(noteType)
+	return noteType == "图文" || noteType == "图集" ||
+		lower == "normal" || lower == "image" || lower == "gallery" ||
+		strings.Contains(noteType, "图")
+}
+
+func looksLikeVideoURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	ext := strings.ToLower(path.Ext(parsed.Path))
+	switch ext {
+	case ".mp4", ".mov", ".webm", ".m3u8", ".flv", ".mkv":
+		return true
+	}
+	lower := strings.ToLower(raw)
+	return strings.Contains(lower, "sns-video") || strings.Contains(lower, "/stream/")
+}
+
+func extractXhsDownloadURLs(raw json.RawMessage) []string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	// []string
+	var asStrings []string
+	if json.Unmarshal(raw, &asStrings) == nil {
+		return filterNonEmptyStrings(asStrings)
+	}
+	// []interface{} (mixed)
+	var asAny []any
+	if json.Unmarshal(raw, &asAny) == nil {
+		out := make([]string, 0, len(asAny))
+		for _, item := range asAny {
+			switch v := item.(type) {
+			case string:
+				if strings.TrimSpace(v) != "" {
+					out = append(out, strings.TrimSpace(v))
+				}
+			}
+		}
+		return out
+	}
+	// single string — may be one URL or space-joined URLs
+	var asString string
+	if json.Unmarshal(raw, &asString) == nil {
+		asString = strings.TrimSpace(asString)
+		if asString == "" {
+			return nil
+		}
+		// Prefer splitting on whitespace when multiple http(s) tokens present.
+		fields := strings.Fields(asString)
+		httpFields := make([]string, 0, len(fields))
+		for _, f := range fields {
+			if strings.HasPrefix(f, "http://") || strings.HasPrefix(f, "https://") {
+				httpFields = append(httpFields, f)
+			}
+		}
+		if len(httpFields) > 0 {
+			return httpFields
+		}
+		return []string{asString}
+	}
+	return nil
+}
+
+func filterNonEmptyStrings(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func jsonRawString(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	// Fallback: unquoted raw text
+	return strings.Trim(string(raw), `"`)
+}
+
+func messageSuggestsXhsCookieRequired(message string) bool {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return false
+	}
+	lower := strings.ToLower(message)
+	hints := []string{
+		"cookie_required",
+		"need login",
+		"need_login",
+		"please login",
+		"login required",
+		"未登录",
+		"请先登录",
+		"需要登录",
+		"登录后",
+		"cookie",
+	}
+	// Only treat as cookie_required when message clearly indicates login/cookie issue.
+	// Avoid matching generic "cookie" alone unless combined with failure/login wording.
+	for _, hint := range hints {
+		if hint == "cookie" {
+			if strings.Contains(lower, "cookie") && (strings.Contains(lower, "invalid") ||
+				strings.Contains(lower, "missing") ||
+				strings.Contains(lower, "required") ||
+				strings.Contains(lower, "expired") ||
+				strings.Contains(message, "无效") ||
+				strings.Contains(message, "缺失") ||
+				strings.Contains(message, "过期")) {
+				return true
+			}
+			continue
+		}
+		if strings.Contains(lower, hint) || strings.Contains(message, hint) {
+			return true
+		}
+	}
+	return false
 }

@@ -2,12 +2,16 @@
 
 ## 2026-07-13
 
-### 小红书：保留单条，不做批量
+### 小红书：接入 XHS-Downloader 旁路
 
-- 老板更正：保留**当下**小红书能力（自研 SSR + Cookie），**先不做批量**。
-- 不删除小红书代码；XHS-Downloader 旁路仅存档，未实施。
-- 使用预期：单条公开笔记 + 有效 `deploy/secrets/xhs_cookie`；不承诺多链接一次全成功。
-- 后续：Git 是否 push 含小红书单条由老板定；批量另开闸门。
+- 老板要求：**只要 XHS-Downloader**。
+- Gate1 Compose：`xhs-resolver` 镜像 `joeanamier/xhs-downloader@sha256:7ce9c4e…`，`command: python main.py api`，health `/docs`，volume `xhs_downloader_volume`。
+- Gate2 Go：`resolveXhsViaDownloader` → `POST /xhs/detail`；映射 `作品类型/下载地址`；Cookie 入 JSON；mock 测试通过。
+- 自研 SSR 仅在 `XHS_RESOLVER_URL` 为空时 fallback（本地单测）；Compose 生产路径始终走上游。
+- 验证：`go test ./internal/parser` 通过；`xhs-resolver` healthy；backend 已重建且 `XHS_RESOLVER_URL` 生效。
+- Live 探针：上游日志「获取数据失败」、`data={}`（Cookie/风控）；**集成接线已完成**，真实批量网页验收待 Cookie/链接可用后补。
+- 合规：`xhs-resolver/THIRD_PARTY_NOTICES.md`（GPL-3.0）。
+- 未 push、未打 v0.4.0。
 
 ### 小红书：GitHub 高星方案调研 → 改接 XHS-Downloader
 

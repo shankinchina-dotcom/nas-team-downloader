@@ -17,6 +17,23 @@ services:
     networks:
       - nas_downloader
 
+  # JoeanAmier/XHS-Downloader API sidecar (GPL-3.0). Default image CMD is TUI; must force API mode.
+  xhs-resolver:
+    image: joeanamier/xhs-downloader:latest@sha256:7ce9c4e7711b7a805da5b1d4190079ad0eaf4abf07f235fe8b90c8da51b8c823
+    command: ["python", "main.py", "api"]
+    restart: unless-stopped
+    volumes:
+      - ./secrets:/run/secrets:ro
+      - xhs_downloader_volume:/app/Volume
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5556/docs')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks:
+      - nas_downloader
+
   backend:
     build:
       context: ../backend
@@ -33,12 +50,15 @@ services:
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-30}
       DOUYIN_RESOLVER_URL: http://douyin-resolver:8090
       WECHAT_RESOLVER_URL: http://douyin-resolver:8090
+      XHS_RESOLVER_URL: http://xhs-resolver:5556
       XHS_COOKIE_FILE: ${XHS_COOKIE_FILE:-/run/secrets/xhs_cookie}
     volumes:
       - ../data:/data
       - ./secrets:/run/secrets:ro
     depends_on:
       douyin-resolver:
+        condition: service_healthy
+      xhs-resolver:
         condition: service_healthy
     networks:
       - nas_downloader
@@ -56,3 +76,6 @@ services:
 
 networks:
   nas_downloader:
+
+volumes:
+  xhs_downloader_volume:

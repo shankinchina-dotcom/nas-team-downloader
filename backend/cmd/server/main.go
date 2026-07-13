@@ -51,6 +51,9 @@ func main() {
 	if wechatURL != "" {
 		parseSvc.SetWechatResolverURL(wechatURL)
 	}
+	if cfg.XhsResolverURL != "" {
+		parseSvc.SetXhsResolverURL(cfg.XhsResolverURL)
+	}
 	xhsCookie, err := parser.LoadXhsCookie(cfg.XhsCookieFile, cfg.XhsCookie)
 	if err != nil {
 		log.Fatalf("load xhs cookie: %v", err)

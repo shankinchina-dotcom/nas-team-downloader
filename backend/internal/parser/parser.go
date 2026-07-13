@@ -47,6 +47,7 @@ type Service struct {
 	resolverClient    *http.Client
 	resolverURL       string
 	wechatResolverURL string
+	xhsResolverURL    string
 	bilibiliAPIBase   string
 	xhsCookie         string
 }
@@ -106,6 +107,10 @@ func NewService(rules RuleProvider, resolverURL string) *Service {
 
 func (s *Service) SetWechatResolverURL(url string) {
 	s.wechatResolverURL = strings.TrimRight(strings.TrimSpace(url), "/")
+}
+
+func (s *Service) SetXhsResolverURL(url string) {
+	s.xhsResolverURL = strings.TrimRight(strings.TrimSpace(url), "/")
 }
 
 func (s *Service) SetXhsCookie(cookie string) {

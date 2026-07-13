@@ -1,22 +1,30 @@
 # Project State
 
-## 当前决策：保留小红书单条能力，不做批量（2026-07-13）
+## 当前决策：小红书走 XHS-Downloader（2026-07-13）
 
-老板明确：
+老板明确：小红书 **只要 XHS-Downloader**（高星开源），不继续堆自研主路径。
 
-1. **保留当下小红书能力**（自研 SSR + Cookie 文件；单条网页曾通过）。
-2. **先不做批量**（多链接批量稳定 / XHS-Downloader 旁路集成均延后）。
-3. 不删小红书代码；Cookie 继续用 `deploy/secrets/xhs_cookie`（忽略提交）。
+### 集成状态（已落地，待真实批量验收）
+
+| 项 | 状态 |
+|----|------|
+| Compose `xhs-resolver` | ✅ 镜像钉 digest，`python main.py api`，healthy `/docs` |
+| Go `POST /xhs/detail` 客户端 | ✅ 有 mock 单测；`download=false`；Cookie 请求体 |
+| `XHS_RESOLVER_URL` | ✅ 默认 `http://xhs-resolver:5556` |
+| Cookie | ✅ `deploy/secrets/xhs_cookie`（忽略提交） |
+| GPL NOTICE | ✅ `xhs-resolver/THIRD_PARTY_NOTICES.md` |
+| 真实笔记 live 探针 | ⚠️ 上游容器内多次 `获取数据失败`（空 data）— 与 Cookie/反爬相关，**非契约未接** |
+| 网页 ≥3 条批量验收 | ⏳ 待 live 解析成功后补 |
 
 ### 渠道能力一览
 
 | 渠道 | 状态 | 说明 |
 |------|------|------|
-| 直链 | ✅ 已发布 v0.3.0 | |
-| B 站 | ✅ 已发布 v0.3.0 | |
-| 抖音 | ✅ 已发布 v0.3.0 | |
-| 视频号 | ✅ 已发布 v0.3.0 | |
-| 小红书 | ✅ **保留单条**（本地代码） | 批量不稳，**暂不攻坚**；上游 XHS-Downloader 方案仅存档 |
+| 直链 | ✅ v0.3.0 | |
+| B 站 | ✅ v0.3.0 | |
+| 抖音 | ✅ v0.3.0 | |
+| 视频号 | ✅ v0.3.0 | |
+| 小红书 | 🔧 **XHS-Downloader 旁路** | Compose 已接；需有效 Cookie + 可解析链接；live 验收待补 |
 
 ### 小红书使用注意
 
