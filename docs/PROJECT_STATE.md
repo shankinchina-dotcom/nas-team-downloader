@@ -1,80 +1,89 @@
 # Project State
 
-## 当前决策：小红书走 XHS-Downloader（2026-07-13）
+## 会话交接（2026-07-13 深夜，给下一 agent）
 
-老板明确：小红书 **只要 XHS-Downloader**（高星开源），不继续堆自研主路径。
+老板要求：**更新文档，后续其他 agent 接手。**
 
-### 集成状态（已落地，待真实批量验收）
-
-| 项 | 状态 |
-|----|------|
-| Compose `xhs-resolver` | ✅ 镜像钉 digest，`python main.py api`，healthy `/docs` |
-| Go `POST /xhs/detail` 客户端 | ✅ 有 mock 单测；`download=false`；Cookie 请求体 |
-| `XHS_RESOLVER_URL` | ✅ 默认 `http://xhs-resolver:5556` |
-| Cookie | ✅ `deploy/secrets/xhs_cookie`（忽略提交） |
-| GPL NOTICE | ✅ `xhs-resolver/THIRD_PARTY_NOTICES.md` |
-| 真实笔记 live 探针 | ⚠️ 上游容器内多次 `获取数据失败`（空 data）— 与 Cookie/反爬相关，**非契约未接** |
-| 网页 ≥3 条批量验收 | ⏳ 待 live 解析成功后补 |
-
-### 渠道能力一览
-
-| 渠道 | 状态 | 说明 |
-|------|------|------|
-| 直链 | ✅ v0.3.0 | |
-| B 站 | ✅ v0.3.0 | |
-| 抖音 | ✅ v0.3.0 | |
-| 视频号 | ✅ v0.3.0 | |
-| 小红书 | 🔧 **XHS-Downloader 旁路** | Compose 已接；需有效 Cookie + 可解析链接；live 验收待补 |
-
-### 小红书使用注意
-
-- 需配置 Cookie：`deploy/secrets/xhs_cookie`（`0600`），重建/重启 backend 后生效。
-- 预期：**单条**公开笔记解析下载可用；**不要**依赖一次粘贴多条稳定全成功。
-- 上游集成设计存档：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`（**未实施**，批量时再开）。
-
-## 仓库与版本（交接）
+### 仓库与版本
 
 | 项 | 值 |
 |----|-----|
 | 远端 | `https://github.com/shankinchina-dotcom/nas-team-downloader` |
 | 分支 | `main` |
-| 已发布最新 tag | **`v0.3.0`**（四渠道，不含正式小红书定版） |
+| 已发布 tag | **`v0.3.0`**（B 站 + 直链 + 抖音 + 视频号） |
 | Release | https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.3.0 |
-| 与 origin | 本地 **ahead**（含小红书单条能力 + 文档）；以 `git status` 为准 |
-| Cookie 文件 | `deploy/secrets/*` 忽略提交，勿入库 |
+| 本地 HEAD（交接时） | 以 `git log -1` 为准；含 XHS-Downloader 集成相关 commit |
+| 与 origin | **ahead 多笔未 push**（含小红书集成）；**未授权勿 push** |
+| Cookie | `deploy/secrets/xhs_cookie`、`wechat_sph_cookie` **忽略提交，勿读勿打印** |
 
-### 已完成（可交付 / 可保留）
-
-1. **v0.3.0**：视频号 + 四渠道回归 + 定版 Release。
-2. 本机 Docker 下载跑通：直链 / B 站 / 抖音 / 视频号。
-3. **小红书单条**：本地代码 + Cookie 方案；批量与上游集成不做。
-
-### 建议下一步（按优先级，老板择一）
+### 下一 agent 必读顺序
 
 ```text
-A. 同步 Git（推荐）
-   - push 本地提交，让远端也带上「小红书单条能力」（仍可不打 v0.4.0）
-   - 需老板明确授权再 push
-
-B. NAS 准备
-   - 目标架构重建、备份恢复演练、secrets 落盘
-
-C. 安全与运维小补丁（四渠道共用）
-   - 非默认密钥、配额、失败重试、列表分页等
-
-D. 小红书批量（仅老板点名时）
-   - 按 XHS-Downloader 旁路方案开工，验收标准 ≥3 条全 done
-
-E. 日常使用
-   - 四渠道 + 小红书单条（Cookie 有效时）
+1. AGENTS.md
+2. docs/PROJECT_STATE.md（本文）
+3. docs/DEVELOPMENT_LOG.md
+4. docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md
+5. git status -sb && git log -10 --oneline
+6. docker compose -f deploy/docker-compose.yml ps
 ```
+
+### 下一 agent：小红书优先任务（未完成）
+
+**目标**：让 XHS-Downloader 旁路在 live 上稳定解析，并完成 **≥5 条** 批量验收（解析→入队→done）。
+
+**已完成（勿重复搭架子）**
+
+- Compose 服务 `xhs-resolver`：镜像 `joeanamier/xhs-downloader:latest@sha256:7ce9c4e7711b7a805da5b1d4190079ad0eaf4abf07f235fe8b90c8da51b8c823`，`command: ["python","main.py","api"]`，health `GET :5556/docs`，volume `xhs_downloader_volume`
+- backend：`XHS_RESOLVER_URL=http://xhs-resolver:5556`，`XHS_COOKIE_FILE=/run/secrets/xhs_cookie`
+- Go：`resolveXhsViaDownloader` → `POST /xhs/detail`（`download=false`，cookie 进 body）；mock 单测通过
+- GPL：`xhs-resolver/THIRD_PARTY_NOTICES.md`
+- 自研 SSR 仅当 `XHS_RESOLVER_URL` 为空时 fallback（Compose 下不走）
+
+**阻塞 / 失败证据（必须从这里继续）**
+
+- 2026-07-13 实网测 **5 条** explore 链接（均带 `xsec_token`，Cookie 含 `web_session`）：
+  - 管理台 API 解析 **0/5**，全部 `detail_unavailable`
+  - `xhs-resolver` 日志对每条：`开始处理作品：…` → `… 获取数据失败`，响应 `data={}`
+  - **结论**：HTTP 接线正常；失败在 **上游容器拉小红书 HTML/接口**（Cookie 质量、反爬、UA、是否需 Volume 配置等），不是 Go 映射写错
+- 更早：老板本机网页曾用**旧 SSR 路径**单条成功；切到 XHS-Downloader 后 live 未再过批量
+
+**建议排查顺序（下一 agent）**
+
+```text
+1. 确认 deploy-xhs-resolver-1 healthy，backend 环境 XHS_RESOLVER_URL 正确
+2. 用有效 Cookie（老板浏览器点开笔记后重导 secrets/xhs_cookie，chmod 600）
+3. 在 xhs-resolver 容器内直接 POST /xhs/detail，对照 message/data
+4. 查上游 Volume/settings.json、User-Agent、代理；必要时对照 XHS-Downloader README Cookie 教程
+5. 单条成功后再测 5 条批量；网页按钮验收 ≥3 或 ≥5
+6. 文档更新 + 老板授权后再 push / 谈 v0.4.0
+```
+
+**可选备选（仅 live 长期失败时再评估）**
+
+- 解析失败时回退自研 SSR（产品决策，需老板点头）
+- 升级/固定 XHS-Downloader 其他 tag、加代理
+
+### 渠道能力一览
+
+| 渠道 | 状态 | 说明 |
+|------|------|------|
+| 直链 | ✅ v0.3.0 | 已验收 |
+| B 站 | ✅ v0.3.0 | 已验收 |
+| 抖音 | ✅ v0.3.0 | 已验收 |
+| 视频号 | ✅ v0.3.0 | 已验收 |
+| 小红书 | 🔧 接线完成 / **live 未过** | XHS-Downloader 旁路；5 条实网 0/5 |
 
 ### 续作红线
 
 - 不 push / 不 tag / 不 Release，除非老板当轮明确授权。
-- 不读运行中 SQLite；不提交 secrets / `.env` / Cookie。
-- **不主动做小红书批量 / XHS-Downloader 集成**，除非老板明确要求。
-- NAS 部署仍需单独授权。
+- 不读运行中 SQLite；不提交、不打印 secrets / Cookie。
+- 不改 Cloudflare / 生产反代，除非老板明确要求。
+
+## 当前决策：小红书走 XHS-Downloader（实现已合入本地）
+
+- 方向：JoeanAmier/XHS-Downloader 旁路，不要再主推自研 SSR 批量。
+- 设计：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`
+- 实现 commit：`658f07b`（feat 旁路）+ `71b9c84`（config 测试）；其后还有文档 commit。
 
 ## 小红书 Gate A（Go 原生解析 + 审查修复，已本地 commit）（2026-07-13）
 
@@ -110,13 +119,14 @@ E. 日常使用
 ### 当前下一步（严格按顺序）
 
 1. ~~v0.3.0 定版~~ → 已完成。
-2. ~~小红书~~ → **保留单条能力**；批量 / 上游集成延后。
-3. **待老板选择**：A 同步 Git（含小红书单条）/ B NAS / C 安全运维 / E 先用。
-4. 小红书批量仅在老板点名后，按 XHS-Downloader 旁路方案再开。
+2. ~~小红书 XHS-Downloader 接线~~ → 本地已完成。
+3. **小红书 live**：修好上游「获取数据失败」，完成 **≥5 条** 解析+下载验收（见文首交接）。
+4. 老板授权后 push；再谈 `v0.4.0`。
+5. NAS / 安全小补丁可并行，但不阻塞小红书 live（除非老板改优先级）。
 
 ### 本阶段明确延后
 
-- 小红书 **批量** 与 XHS-Downloader 集成、`v0.4.0` 定版。
+- `v0.4.0` 定版（须 live 验收通过 + 老板授权）。
 - 批次创建改为服务端重解析 / URL 白名单 / 禁私网（SSRF 加固）。
 - 完成下载时强制配额拦截；密码哈希升级；登录限流。
 - 文件 30 天自动清理；抖音 Cookie 改文件挂载。

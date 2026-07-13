@@ -2,16 +2,30 @@
 
 ## 2026-07-13
 
+### 交接：文档更新，下一 agent 接手小红书 live
+
+- 老板要求：更新项目文档，后续其他 agent 继续。
+- 已写清：集成完成项、**5 条实网 0/5** 证据、下一 agent 排查顺序与红线（见 `PROJECT_STATE` 文首）。
+- 未 push、未 tag、未改业务代码（本条仅文档）。
+
+### 小红书：5 条实网验收失败（XHS-Downloader 路径）
+
+- 条件：`xhs-resolver` healthy；backend `XHS_RESOLVER_URL=http://xhs-resolver:5556`；`/run/secrets/xhs_cookie` 非空且含 `web_session`；5 条 explore 链接均带 `xsec_token`。
+- 管理台 API：`POST /api/links/parse` **5/5** 返回 `detail_unavailable`；未入队。
+- 上游日志（每条）：`开始处理作品：{id}` → `{id} 获取数据失败`；`POST /xhs/detail` HTTP 200 但 `data` 为空对象。
+- 结论：Go→sidecar 契约与路由正常；失败在 XHS-Downloader 拉取/解析小红书页面（反爬/Cookie/UA/配置）。
+- 未宣称批量通过。
+
 ### 小红书：接入 XHS-Downloader 旁路
 
 - 老板要求：**只要 XHS-Downloader**。
-- Gate1 Compose：`xhs-resolver` 镜像 `joeanamier/xhs-downloader@sha256:7ce9c4e…`，`command: python main.py api`，health `/docs`，volume `xhs_downloader_volume`。
+- Gate1 Compose：`xhs-resolver` 镜像 `joeanamier/xhs-downloader@sha256:7ce9c4e7711b7a805da5b1d4190079ad0eaf4abf07f235fe8b90c8da51b8c823`，`command: python main.py api`，health `/docs`，volume `xhs_downloader_volume`。
 - Gate2 Go：`resolveXhsViaDownloader` → `POST /xhs/detail`；映射 `作品类型/下载地址`；Cookie 入 JSON；mock 测试通过。
 - 自研 SSR 仅在 `XHS_RESOLVER_URL` 为空时 fallback（本地单测）；Compose 生产路径始终走上游。
-- 验证：`go test ./internal/parser` 通过；`xhs-resolver` healthy；backend 已重建且 `XHS_RESOLVER_URL` 生效。
-- Live 探针：上游日志「获取数据失败」、`data={}`（Cookie/风控）；**集成接线已完成**，真实批量网页验收待 Cookie/链接可用后补。
+- 验证：`go test ./...` 通过；`xhs-resolver` healthy；backend 已重建且 `XHS_RESOLVER_URL` 生效。
+- Live：见上条 5 条失败记录。
 - 合规：`xhs-resolver/THIRD_PARTY_NOTICES.md`（GPL-3.0）。
-- 未 push、未打 v0.4.0。
+- 关键 commit：`658f07b`、`71b9c84`；未 push、未打 v0.4.0。
 
 ### 小红书：GitHub 高星方案调研 → 改接 XHS-Downloader
 
