@@ -1,15 +1,56 @@
 # Project State
 
-## 小红书 Gate A（Go 原生解析单测）（2026-07-13）
+## 会话交接 / 暂停（2026-07-13 晚）
 
-- 状态：**单元测试已通过**；Gate A 审查 Critical（C1/C2）与 I1/I2/I4 已修；**待主控复测 + commit**。
-- 实现：`backend/internal/parser/xhs.go` + `xhs_test.go`；`parser.go` 分流与 `parseLinkKey` 去重。
-- 能力：识别 `xiaohongshu.com` / `xhslink.com`；路径 `/explore/{id}`、`/discovery/item/{id}`、`/user/profile/{user}/{noteId}`；短链跳转 ≤5 且仅允许 XHS 主机；HTML 提取 `__INITIAL_STATE__`（及同类 marker）；视频 → 1×`xhs/video`，图文 → N×`xhs/image`；登录墙 → `cookie_required`；无媒体不降级 `type=page`。
-- 验证：`docker run ... golang:1.23-alpine go test ./internal/parser -count=1` 通过；`go test ./... -count=1` 通过。
-- **真实样本 Gate 暂停**（老板要求）；未做 Docker 重建、浏览器验收、commit/push/tag。
-- 下一步：主控复测审查修复 → commit；真实样本/Gate B 待老板重启。
-- 明确未做：真实网络 SSR、前端/DB/Resolver、部署、发版。
+老板要求：**更新文档后休息，晚点再来。**
 
+### 仓库与版本
+
+| 项 | 值 |
+|----|-----|
+| 远端 | `https://github.com/shankinchina-dotcom/nas-team-downloader` |
+| 分支 | `main` |
+| 已发布最新 tag | **`v0.3.0`**（微信视频号） |
+| Release | https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.3.0 |
+| 本地 HEAD | `04a4721` `feat: 小红书公开笔记解析 Gate A（含审查修复）` |
+| 与 origin | **ahead 1**（小红书 Gate A **仅本地 commit，未 push**） |
+| 工作区 | 更新本交接文档前应 clean；若有脏文件仅限 handoff 文档 |
+
+### 已完成（本阶段）
+
+1. 视频号 Gate 7-fix 收口、四渠道网页回归、测试数据清理。
+2. **`v0.3.0` 定版**：push `main` + tag + GitHub Release（B 站 + 直链 + 抖音 + 视频号）。
+3. 小红书 **Gate A**：Go 原生 SSR 解析 + 单测；审查 Critical/Important 修复后本地 commit `04a4721`。
+4. 真实样本 / 浏览器闭环：**按老板要求暂停**，未做。
+
+### 下一 agent / 续作第一步（严格按序）
+
+```text
+1. 读 AGENTS.md → docs/PROJECT_STATE.md → docs/DEVELOPMENT_LOG.md → docs/GITHUB_SYNC.md
+2. git status / git log -3；确认 HEAD 与 origin 关系（预期 main ahead 1 @ 04a4721）
+3. 老板若要远端同步：先授权再 git push origin main（仍不打 v0.4.0，除非另授）
+4. 恢复小红书 Gate B（仅老板明确说继续时）：
+   a. 找 1 条真实公开笔记 URL，做匿名 SSR 探针
+   b. 有媒体 → Docker 重建后端 → 网页按钮闭环（识别→入队→done）
+   c. 无媒体/登录墙 → 评估方案 B（Cookie/Resolver），勿硬撑假成功
+5. Gate B 通过并老板授权后，再谈 v0.4.0 tag/Release
+```
+
+### 续作红线
+
+- 不 push / 不 tag / 不 Release，除非老板当轮明确授权。
+- 不读运行中 SQLite；不提交 secrets / `.env` / Cookie。
+- 暂不部署 NAS；安全 hardening 整包仍延后。
+
+## 小红书 Gate A（Go 原生解析 + 审查修复，已本地 commit）（2026-07-13）
+
+- 状态：**Gate A 完成并本地 commit** `04a4721`；**未 push**；**真实样本 Gate 暂停**。
+- 实现：`backend/internal/parser/xhs.go` + `xhs_test.go`；`parser.go` 用 `isXhsHost` 整站分流 + `parseLinkKey` 去重。
+- 能力：`xiaohongshu.com` / `xhslink.com`；路径 explore / discovery/item / user/profile；短链 ≤5 跳；`__INITIAL_STATE__` 类 marker；视频 1 条 / 图文 N 条；登录墙 `cookie_required`；无媒体不降级 `type=page`。
+- 审查修复：C1 整站分流；C2 视频禁止封面回落；I1 sanitize 数组 undefined；I2 多 key map 无 expected 失败；I4 headers 独立 map。
+- 验证：`gofmt` 干净；`go test ./internal/parser` 与 `go test ./...` 通过（Docker Go 1.23）。
+- 设计：`docs/superpowers/specs/2026-07-13-xhs-parser-design.md`。
+- 明确未做：真实网络 SSR、Docker 重建验收、浏览器按钮、Resolver/Cookie、v0.4.0。
 
 ## v0.3.0 定版发布（2026-07-13）
 
@@ -34,11 +75,12 @@
 
 ### 当前下一步（严格按顺序）
 
-1. ~~视频号收口 + 四渠道回归 + 测试数据清理 + v0.3.0 定版~~ → 已完成。
-2. ~~小红书 Gate A（Go 原生 + fixture 单测）~~ → 已通过；审查 Critical 已修，**待主控复测 commit**。
-3. **小红书 Gate B / 真实样本**：按老板要求**暂停**；重启后做 SSR 探测 + 浏览器按钮闭环。
-4. 小红书完成并通过浏览器按钮验收后，再定下一版本（需老板授权）。
-5. NAS 部署与安全 hardening 整包延后。
+1. ~~视频号收口 + 四渠道回归 + 测试数据清理 + v0.3.0 定版~~ → 已完成（远端 `v0.3.0`）。
+2. ~~小红书 Gate A~~ → 本地 commit `04a4721`（**未 push**）。
+3. **可选**：授权后 `git push origin main` 同步小红书 Gate A。
+4. **小红书 Gate B / 真实样本**：**暂停**；老板重启后再做 SSR 探测 + 浏览器闭环。
+5. Gate B 通过后定 `v0.4.0`（需另授权）。
+6. NAS 部署与安全 hardening 整包延后。
 
 ### 本阶段明确延后
 

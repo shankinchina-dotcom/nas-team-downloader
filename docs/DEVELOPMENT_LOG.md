@@ -2,30 +2,29 @@
 
 ## 2026-07-13
 
-### 小红书审查修复（C1/C2 + I1/I2/I4）
+### 会话暂停交接
 
-- 小红书审查修复：C1 整站 `isXhsHost` 分流；C2 视频禁止封面回落；I1 sanitize 数组 `undefined`；I2 多 key `noteDetailMap` 无 expected 时失败；I4 headers 独立 map。
-- 真实样本验收已按老板要求暂停。
-- 工作区仍脏（parser 与 docs 未提交）→ **待主控 commit**；未 push。
+- 老板要求更新文档后休息，晚点再续。
+- **远端已发布**：`v0.3.0`（视频号）；Release 见 GitHub。
+- **本地未推送**：`04a4721` 小红书 Gate A（含审查修复）；`main` ahead origin 1。
+- **暂停项**：小红书真实样本 SSR / 浏览器 Gate B。
+- 续作入口：读文首 `PROJECT_STATE`「会话交接 / 暂停」；先确认 git 状态，再决定是否 push 或重启 Gate B。
+- 本条为 handoff 文档更新；随后单独 commit docs（若有）。
 
-### 小红书 Gate A：Go 原生解析实现 + 单测通过
+### 小红书 Gate A 完成（含审查修复，本地 commit）
 
-- 范围：仅后端 parser；无 Docker 浏览器、无 commit/push、无 Resolver/Cookie、无前端/DB。
-- 新增 `backend/internal/parser/xhs.go`：
-  - `isXhsURL` / `extractXhsNoteID`（explore、discovery/item、user/profile、xhslink 短链）
-  - 短链跳转最多 5 次，目标主机仅限 XHS
-  - HTML 解析 `__INITIAL_STATE__` / `__INITIAL_SSR_STATE__`（fixture 驱动，兼容 `undefined`→`null`）
-  - 视频 1 条 `xhs/video`；图文 N 条 `xhs/image`；下载头 `User-Agent` + `Referer: https://www.xiaohongshu.com/`
-  - 错误：`cookie_required`（登录墙）、`detail_unavailable`（无媒体）、`upstream_rejected`（403/跳转越界等）
-  - **禁止** `type=page` 假成功
-- 接入 `parser.go`：`parseLink` 分流 + `parseLinkKey` 按 noteId 去重
-- 测试 `xhs_test.go`：URL 接受/拒绝、跳转允许/拒绝、视频 fixture、图文 fixture、登录墙、无媒体不降级 page、路径与去重
-- 验证：
-  - `docker run --rm -v "$PWD":/src -w /src/backend golang:1.23-alpine go test ./internal/parser -count=1` 通过
-  - 同镜像 `go test ./... -count=1` 通过
-- 未做：真实网络 SSR、浏览器按钮、Compose 重建、发版
-- 开放风险：线上 SSR 可能需 Cookie / 风控；`noteDetailMap` 字段形态可能漂移；CDN 直链时效与鉴权未在本闸验证
-- 下一步：真实公开样本探测匿名 SSR；成功则浏览器闭环，失败则评估方案 B（Cookie/Resolver）
+- Commit：`04a4721` `feat: 小红书公开笔记解析 Gate A（含审查修复）`（**未 push**）。
+- 范围：后端 parser + 设计规格 + 状态文档；无 Docker 浏览器、无 Resolver/Cookie、无前端/DB。
+- 实现：`xhs.go` / `xhs_test.go`；`parser.go` 以 `isXhsHost` 整站进 `parseXhs`。
+- 审查修复：
+  - C1 整站分流；非笔记路径 `detail_unavailable`，不降级 `type=page`
+  - C2 `type=video` 无流禁止封面图回落
+  - I1 sanitize 数组 `undefined`
+  - I2 多 key `noteDetailMap` 且无 expected 时失败
+  - I4 每条 Resource 独立 headers map
+- 验证：`gofmt` 干净；Docker Go 1.23 `go test ./internal/parser` 与 `go test ./...` 通过。
+- 未做：真实网络 SSR、浏览器按钮、Compose 重建、push、`v0.4.0`。
+- 开放风险：线上 SSR 可能需 Cookie；字段/CDN 可能漂移。
 
 ### 测试数据清理与 v0.3.0 定版
 
