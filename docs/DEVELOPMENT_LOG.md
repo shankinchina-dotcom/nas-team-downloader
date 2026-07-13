@@ -2,6 +2,17 @@
 
 ## 2026-07-13
 
+### 小红书：GitHub 高星方案调研 → 改接 XHS-Downloader
+
+- 老板要求：批量必须可靠；应集成开源高星高频方案，而非继续自研解析。
+- 调研：
+  - **JoeanAmier/XHS-Downloader**（~11.9k★，GPL-3.0，Python，2026-06 仍有推送）：批量链接、API 模式、Docker、Cookie、图文/视频 → **定为上游**
+  - xpzouying/xiaohongshu-mcp（~14.6k★，Go，更新很新）：MCP 向，下载契约次优
+  - putyy/res-downloader：MITM，与项目边界不符
+- 集成设计已写：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`
+- 下一步实施：`xhs-resolver` 容器 + Go 调 `/xhs/detail` + ≥3 条网页批量验收
+- 未开始写集成代码；未 push/tag
+
 ### 小红书 Gate B：匿名 SSR 失败 + Cookie 方案 B
 
 - 续作 Gate B 真实样本探针：

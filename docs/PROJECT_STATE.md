@@ -1,25 +1,36 @@
 # Project State
 
-## 小红书 Gate B 进展（2026-07-13 续）
+## 小红书方向纠正：接入上游高星方案（2026-07-13）
 
-- **匿名 SSR 探针失败**（有证据，不硬撑）：
-  - 笔记 URL 被反爬到 `/404/sec_*`，`error_code=300031`「当前笔记暂时无法浏览」
-  - 带 `xsec_token` 的笔记页在 headless Chrome 中跳转 `/login`
-  - explore 列表页有卡片态数据，但不是可下载的笔记详情流
-- **方案 B 已落地（最小）**：Go 解析支持 `XHS_COOKIE_FILE` / `XHS_COOKIE`；请求带 Cookie；300031/登录墙/404 映射 `cookie_required`
-- Compose backend 挂载 `./secrets` 只读，默认读 `/run/secrets/xhs_cookie`（文件可暂缺）
-- 单测：Cookie 头、300031→cookie_required、LoadXhsCookie 文件/env 回退；`go test ./internal/parser` 通过
-- **浏览器闭环未完成**：需老板提供**真实小红书 Web Cookie** 到忽略提交的 `deploy/secrets/xhs_cookie`（权限建议 `0600`）后，再重建 backend 验收
-- 未 push、未打 `v0.4.0`
+老板判定：**不能批量则不行**；应集成 GitHub 高星、持续更新的小红书方案，停止把自研 SSR 当批量主路径。
 
-### 续作（提供 Cookie 后）
+### 调研摘要
 
-```text
-1. 写入 deploy/secrets/xhs_cookie（勿提交）
-2. docker compose 重建 backend
-3. 网页粘贴公开笔记 → 自动识别 → 入队 → done
-4. 文档 + 授权后 commit/push；再谈 v0.4.0
-```
+| 候选 | Stars | 更新 | 结论 |
+|------|------:|------|------|
+| **JoeanAmier/XHS-Downloader** | ~11.9k | 2026-06-29 | **首选**：批量链接、API `POST /xhs/detail`、Docker、Cookie、图文/视频 |
+| xpzouying/xiaohongshu-mcp | ~14.6k | 2026-07-13 | MCP/Agent 向，下载契约不如专用下载器清晰 |
+| putyy/res-downloader | ~18.6k | 2026-06 | MITM 桌面路径，不符合本项目公开链接服务端模型 |
+
+设计详见：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`。
+
+### 集成策略（下一步实施）
+
+1. Compose 增加 **`xhs-resolver` 旁路**（钉死 XHS-Downloader 版本，API 模式）。
+2. Go 主路径改为调 `/xhs/detail` → `[]Resource`；批量限流并发。
+3. Cookie 继续用 `deploy/secrets/xhs_cookie`；GPL-3.0 以进程边界 + THIRD_PARTY_NOTICES 处理。
+4. 验收标准：**一次 ≥3 条** 网页识别+入队+全部 done。
+
+### 自研路径状态
+
+- Gate A SSR + Cookie 方案 B 仍在本地代码中；**单条老板网页曾通过**，批量/稳定性不足。
+- 上游验收通过后，自研 SSR 降级或删除主路径。
+
+## 小红书 Gate B 进展（归档：Cookie 自研路径）
+
+- 匿名 SSR 探针失败（300031/登录墙）；Cookie 文件方案已接。
+- 老板网页单条下载曾通过；**批量 API 自测不稳定** → 触发上游集成决策。
+- Cookie 文件：`deploy/secrets/xhs_cookie`（忽略提交，勿入库）。
 
 ## 会话交接 / 暂停（2026-07-13 晚）
 
