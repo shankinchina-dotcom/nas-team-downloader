@@ -1,78 +1,62 @@
 # Project State
 
-## 小红书方向纠正：接入上游高星方案（2026-07-13）
+## 当前决策：小红书整段搁置（2026-07-13）
 
-老板判定：**不能批量则不行**；应集成 GitHub 高星、持续更新的小红书方案，停止把自研 SSR 当批量主路径。
+老板明确：**小红书先不做。**
 
-### 调研摘要
+- 已发布稳定线仍以 **`v0.3.0`** 为准（B 站 + 直链 + 抖音 + 视频号）。
+- 本地 `main` 上有小红书相关 commit（自研 SSR、Cookie、上游调研文档），**未要求必须 push**；续作勿主动开小红书集成，除非老板重新授权。
+- 上游集成设计仅作存档：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`（选定 JoeanAmier/XHS-Downloader，**未实施**）。
+- 单条网页曾通过；批量不稳；已决定不继续本阶段小红书。
 
-| 候选 | Stars | 更新 | 结论 |
-|------|------:|------|------|
-| **JoeanAmier/XHS-Downloader** | ~11.9k | 2026-06-29 | **首选**：批量链接、API `POST /xhs/detail`、Docker、Cookie、图文/视频 |
-| xpzouying/xiaohongshu-mcp | ~14.6k | 2026-07-13 | MCP/Agent 向，下载契约不如专用下载器清晰 |
-| putyy/res-downloader | ~18.6k | 2026-06 | MITM 桌面路径，不符合本项目公开链接服务端模型 |
-
-设计详见：`docs/superpowers/specs/2026-07-13-xhs-upstream-integration-design.md`。
-
-### 集成策略（下一步实施）
-
-1. Compose 增加 **`xhs-resolver` 旁路**（钉死 XHS-Downloader 版本，API 模式）。
-2. Go 主路径改为调 `/xhs/detail` → `[]Resource`；批量限流并发。
-3. Cookie 继续用 `deploy/secrets/xhs_cookie`；GPL-3.0 以进程边界 + THIRD_PARTY_NOTICES 处理。
-4. 验收标准：**一次 ≥3 条** 网页识别+入队+全部 done。
-
-### 自研路径状态
-
-- Gate A SSR + Cookie 方案 B 仍在本地代码中；**单条老板网页曾通过**，批量/稳定性不足。
-- 上游验收通过后，自研 SSR 降级或删除主路径。
-
-## 小红书 Gate B 进展（归档：Cookie 自研路径）
-
-- 匿名 SSR 探针失败（300031/登录墙）；Cookie 文件方案已接。
-- 老板网页单条下载曾通过；**批量 API 自测不稳定** → 触发上游集成决策。
-- Cookie 文件：`deploy/secrets/xhs_cookie`（忽略提交，勿入库）。
-
-## 会话交接 / 暂停（2026-07-13 晚）
-
-老板要求：**更新文档后休息，晚点再来。**
-
-### 仓库与版本
+## 仓库与版本（交接）
 
 | 项 | 值 |
 |----|-----|
 | 远端 | `https://github.com/shankinchina-dotcom/nas-team-downloader` |
 | 分支 | `main` |
-| 已发布最新 tag | **`v0.3.0`**（微信视频号） |
+| 已发布最新 tag | **`v0.3.0`** |
 | Release | https://github.com/shankinchina-dotcom/nas-team-downloader/releases/tag/v0.3.0 |
-| 本地 HEAD | `04a4721` `feat: 小红书公开笔记解析 Gate A（含审查修复）` |
-| 与 origin | **ahead 1**（小红书 Gate A **仅本地 commit，未 push**） |
-| 工作区 | 更新本交接文档前应 clean；若有脏文件仅限 handoff 文档 |
+| 与 origin | 本地可能 **ahead 若干**（含小红书 WIP + 文档）；以 `git status` 为准 |
+| Cookie 文件 | `deploy/secrets/*` 忽略提交，勿入库 |
 
-### 已完成（本阶段）
+### 已完成（可交付）
 
-1. 视频号 Gate 7-fix 收口、四渠道网页回归、测试数据清理。
-2. **`v0.3.0` 定版**：push `main` + tag + GitHub Release（B 站 + 直链 + 抖音 + 视频号）。
-3. 小红书 **Gate A**：Go 原生 SSR 解析 + 单测；审查 Critical/Important 修复后本地 commit `04a4721`。
-4. 真实样本 / 浏览器闭环：**按老板要求暂停**，未做。
+1. **v0.3.0**：视频号 + 四渠道回归 + 定版 Release。
+2. 下载跑通主线（本机 Docker）：直链 / B 站 / 抖音 / 视频号。
+3. 小红书：半成品与调研仅在本地，**产品线搁置**。
 
-### 下一 agent / 续作第一步（严格按序）
+### 建议下一步（按优先级，老板择一）
 
 ```text
-1. 读 AGENTS.md → docs/PROJECT_STATE.md → docs/DEVELOPMENT_LOG.md → docs/GITHUB_SYNC.md
-2. git status / git log -3；确认 HEAD 与 origin 关系（预期 main ahead 1 @ 04a4721）
-3. 老板若要远端同步：先授权再 git push origin main（仍不打 v0.4.0，除非另授）
-4. 恢复小红书 Gate B（仅老板明确说继续时）：
-   a. 找 1 条真实公开笔记 URL，做匿名 SSR 探针
-   b. 有媒体 → Docker 重建后端 → 网页按钮闭环（识别→入队→done）
-   c. 无媒体/登录墙 → 评估方案 B（Cookie/Resolver），勿硬撑假成功
-5. Gate B 通过并老板授权后，再谈 v0.4.0 tag/Release
+A. 同步 Git（推荐先做）
+   - 决定是否 push 本地小红书 WIP（或只 push 文档 / 或回退小红书代码只留 v0.3.0）
+   - 需老板明确授权再 push
+
+B. 生产向 NAS 准备（原路线，此前延后）
+   - 目标架构重建镜像
+   - 停机备份 / 恢复演练
+   - named volume vs bind mount、.env 与 secrets 落 NAS
+
+C. 安全与运维小补丁（v0.3.x 可做，不必等新渠道）
+   - 强制非默认 SESSION_SECRET / ADMIN_PASSWORD
+   - 完成下载时配额校验、登录限流（按需）
+   - 失败任务重试 / 列表分页（体验）
+
+D. 渠道扩展（仅老板重新点名时）
+   - 小红书：按 XHS-Downloader 旁路方案重新开工
+   - 其他 v1 可选：公众号等
+
+E. 日常使用
+   - 继续用 v0.3.0 四渠道；admin 默认见本机部署配置
 ```
 
 ### 续作红线
 
 - 不 push / 不 tag / 不 Release，除非老板当轮明确授权。
 - 不读运行中 SQLite；不提交 secrets / `.env` / Cookie。
-- 暂不部署 NAS；安全 hardening 整包仍延后。
+- **不主动恢复小红书开发**，除非老板明确要求。
+- NAS 部署仍需单独授权。
 
 ## 小红书 Gate A（Go 原生解析 + 审查修复，已本地 commit）（2026-07-13）
 
@@ -107,21 +91,17 @@
 
 ### 当前下一步（严格按顺序）
 
-1. ~~视频号收口 + 四渠道回归 + 测试数据清理 + v0.3.0 定版~~ → 已完成（远端 `v0.3.0`）。
-2. ~~小红书 Gate A~~ → 本地 commit `04a4721`（**未 push**）。
-3. **可选**：授权后 `git push origin main` 同步小红书 Gate A。
-4. **小红书 Gate B / 真实样本**：**暂停**；老板重启后再做 SSR 探测 + 浏览器闭环。
-5. Gate B 通过后定 `v0.4.0`（需另授权）。
-6. NAS 部署与安全 hardening 整包延后。
+1. ~~v0.3.0 定版~~ → 已完成。
+2. ~~小红书~~ → **老板搁置**；上游集成未实施。
+3. **待老板选择**：A 同步 Git / B NAS 准备 / C 安全运维小补丁 / E 先用起来。
+4. 小红书仅在老板重新授权后，按 XHS-Downloader 旁路方案再开。
 
 ### 本阶段明确延后
 
+- 小红书 XHS-Downloader 集成与 `v0.4.0`。
 - 批次创建改为服务端重解析 / URL 白名单 / 禁私网（SSRF 加固）。
-- 下载完成时强制配额拦截。
-- 密码哈希升级、启动拒绝默认 `SESSION_SECRET` / `ADMIN_PASSWORD`。
-- 登录/解析限流、CORS 收紧。
-- 文件 30 天自动清理。
-- 抖音 Cookie 改文件挂载。
+- 完成下载时强制配额拦截；密码哈希升级；登录限流。
+- 文件 30 天自动清理；抖音 Cookie 改文件挂载。
 - NAS 目标架构重建、停机备份与恢复演练。
 - Commons Clause 商业销售合规评估。
 
