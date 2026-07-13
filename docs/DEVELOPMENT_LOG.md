@@ -2,6 +2,31 @@
 
 ## 2026-07-13
 
+### 小红书审查修复（C1/C2 + I1/I2/I4）
+
+- 小红书审查修复：C1 整站 `isXhsHost` 分流；C2 视频禁止封面回落；I1 sanitize 数组 `undefined`；I2 多 key `noteDetailMap` 无 expected 时失败；I4 headers 独立 map。
+- 真实样本验收已按老板要求暂停。
+- 工作区仍脏（parser 与 docs 未提交）→ **待主控 commit**；未 push。
+
+### 小红书 Gate A：Go 原生解析实现 + 单测通过
+
+- 范围：仅后端 parser；无 Docker 浏览器、无 commit/push、无 Resolver/Cookie、无前端/DB。
+- 新增 `backend/internal/parser/xhs.go`：
+  - `isXhsURL` / `extractXhsNoteID`（explore、discovery/item、user/profile、xhslink 短链）
+  - 短链跳转最多 5 次，目标主机仅限 XHS
+  - HTML 解析 `__INITIAL_STATE__` / `__INITIAL_SSR_STATE__`（fixture 驱动，兼容 `undefined`→`null`）
+  - 视频 1 条 `xhs/video`；图文 N 条 `xhs/image`；下载头 `User-Agent` + `Referer: https://www.xiaohongshu.com/`
+  - 错误：`cookie_required`（登录墙）、`detail_unavailable`（无媒体）、`upstream_rejected`（403/跳转越界等）
+  - **禁止** `type=page` 假成功
+- 接入 `parser.go`：`parseLink` 分流 + `parseLinkKey` 按 noteId 去重
+- 测试 `xhs_test.go`：URL 接受/拒绝、跳转允许/拒绝、视频 fixture、图文 fixture、登录墙、无媒体不降级 page、路径与去重
+- 验证：
+  - `docker run --rm -v "$PWD":/src -w /src/backend golang:1.23-alpine go test ./internal/parser -count=1` 通过
+  - 同镜像 `go test ./... -count=1` 通过
+- 未做：真实网络 SSR、浏览器按钮、Compose 重建、发版
+- 开放风险：线上 SSR 可能需 Cookie / 风控；`noteDetailMap` 字段形态可能漂移；CDN 直链时效与鉴权未在本闸验证
+- 下一步：真实公开样本探测匿名 SSR；成功则浏览器闭环，失败则评估方案 B（Cookie/Resolver）
+
 ### 测试数据清理与 v0.3.0 定版
 
 - 老板指令顺序：先清理回归测试数据 → 定版发布 → 再做小红书。

@@ -1,5 +1,16 @@
 # Project State
 
+## 小红书 Gate A（Go 原生解析单测）（2026-07-13）
+
+- 状态：**单元测试已通过**；Gate A 审查 Critical（C1/C2）与 I1/I2/I4 已修；**待主控复测 + commit**。
+- 实现：`backend/internal/parser/xhs.go` + `xhs_test.go`；`parser.go` 分流与 `parseLinkKey` 去重。
+- 能力：识别 `xiaohongshu.com` / `xhslink.com`；路径 `/explore/{id}`、`/discovery/item/{id}`、`/user/profile/{user}/{noteId}`；短链跳转 ≤5 且仅允许 XHS 主机；HTML 提取 `__INITIAL_STATE__`（及同类 marker）；视频 → 1×`xhs/video`，图文 → N×`xhs/image`；登录墙 → `cookie_required`；无媒体不降级 `type=page`。
+- 验证：`docker run ... golang:1.23-alpine go test ./internal/parser -count=1` 通过；`go test ./... -count=1` 通过。
+- **真实样本 Gate 暂停**（老板要求）；未做 Docker 重建、浏览器验收、commit/push/tag。
+- 下一步：主控复测审查修复 → commit；真实样本/Gate B 待老板重启。
+- 明确未做：真实网络 SSR、前端/DB/Resolver、部署、发版。
+
+
 ## v0.3.0 定版发布（2026-07-13）
 
 - 版本：`v0.3.0`（在 v0.2.0 基础上增加微信视频号公开视频解析与下载）。
@@ -24,9 +35,10 @@
 ### 当前下一步（严格按顺序）
 
 1. ~~视频号收口 + 四渠道回归 + 测试数据清理 + v0.3.0 定版~~ → 已完成。
-2. **开始小红书公开链接解析**（下一渠道）。
-3. 小红书完成并通过浏览器按钮验收后，再定下一版本。
-4. NAS 部署与安全 hardening 整包延后。
+2. ~~小红书 Gate A（Go 原生 + fixture 单测）~~ → 已通过；审查 Critical 已修，**待主控复测 commit**。
+3. **小红书 Gate B / 真实样本**：按老板要求**暂停**；重启后做 SSR 探测 + 浏览器按钮闭环。
+4. 小红书完成并通过浏览器按钮验收后，再定下一版本（需老板授权）。
+5. NAS 部署与安全 hardening 整包延后。
 
 ### 本阶段明确延后
 
@@ -188,7 +200,7 @@ PR #1 已合并到 `main`，v0.1.0 已定版发布。
 
 1. ~~抖音公开链接解析~~ → v0.2.0 已发布。
 2. ~~微信视频号~~ → v0.3.0 已发布。
-3. **小红书公开链接** → 进行中 / 下一步。
+3. **小红书公开链接** → Gate A 单测已通过、审查 Critical 已修；待主控复测 commit；真实样本 Gate 暂停。
 4. NAS 部署与安全 hardening → 渠道跑通之后。
 
 每个渠道需要独立的解析路径，不能依赖通用页面抓取。渠道完成标准仍是：测试 → Docker 重建 → 浏览器按钮验收；升版打 tag 仅在老板明确授权后执行。

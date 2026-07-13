@@ -196,6 +196,11 @@ func parseLinkKey(link string, parsed *url.URL) string {
 			return "wechat:sph:" + id
 		}
 	}
+	if parsed != nil && isXhsHost(parsed.Hostname()) {
+		if id, ok := extractXhsNoteID(parsed); ok {
+			return "xhs:note:" + id
+		}
+	}
 	return link
 }
 
@@ -205,6 +210,9 @@ func (s *Service) parseLink(ctx context.Context, link string, parsed *url.URL, r
 	}
 	if isWechatSphURL(parsed) {
 		return s.parseWechatWithFallback(ctx, parsed)
+	}
+	if isXhsHost(parsed.Hostname()) {
+		return s.parseXhs(ctx, parsed)
 	}
 	if direct, ok := directResource(link, "direct"); ok {
 		return []Resource{direct}, nil
