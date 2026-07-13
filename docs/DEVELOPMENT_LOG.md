@@ -2,6 +2,22 @@
 
 ## 2026-07-13
 
+### 小红书 Gate B：匿名 SSR 失败 + Cookie 方案 B
+
+- 续作 Gate B 真实样本探针：
+  - urllib/curl 笔记详情 → 404/sec，`300031` 无法浏览
+  - Playwright Chrome：explore 可列卡片；笔记+token → `/login`；无 `masterUrl` 可下媒体
+- 结论：Gate A 纯 SSR **无法**完成公开笔记下载闭环，必须 Cookie（或更重 Resolver），不伪造成功。
+- 实现方案 B（最小，Go 侧）：
+  - `SetXhsCookie` / 请求头 `Cookie`
+  - `LoadXhsCookie(file, env)`（文件优先，64KiB，禁 CR/LF）
+  - `isXhsNoteAccessBlocked`：300031 / 暂时无法浏览 / 404 / login
+  - config `XHS_COOKIE_FILE` / `XHS_COOKIE`；compose 挂 secrets
+  - 测试：Cookie 头、300031、LoadXhsCookie
+- 验证：`go test ./internal/parser ./internal/config` 通过
+- **阻塞**：无老板提供的 Web Cookie，无法做网页按钮验收
+- 未 push、未 tag
+
 ### 会话暂停交接
 
 - 老板要求更新文档后休息，晚点再续。

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -453,6 +454,62 @@ func TestXhsImageResourcesIndependentHeaders(t *testing.T) {
 	resources[0].Headers["Referer"] = "https://evil.example/"
 	if resources[1].Headers["Referer"] != xhsReferer {
 		t.Fatalf("shared headers map leaked mutation: %+v", resources[1].Headers)
+	}
+}
+
+func TestParseXhsSendsCookieHeader(t *testing.T) {
+	var gotCookie string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCookie = r.Header.Get("Cookie")
+		writeXhsHTML(w, xhsVideoFixtureHTML(xhsTestNoteID, "cookie头", xhsTestVideoURL))
+	}))
+	defer server.Close()
+
+	svc := newXhsTestService(t, server)
+	svc.SetXhsCookie("a1=test; web_session=abc")
+	if _, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	}); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if gotCookie != "a1=test; web_session=abc" {
+		t.Fatalf("Cookie header = %q, want configured cookie", gotCookie)
+	}
+}
+
+func TestParseXhsError300031ReturnsCookieRequired(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeXhsHTML(w, `<!DOCTYPE html><html><head><title>小红书 - 你访问的页面不见了</title></head>
+<body><script>window.__INITIAL_STATE__={"error_code":"300031","error_msg":"当前笔记暂时无法浏览"}</script></body></html>`)
+	}))
+	defer server.Close()
+
+	svc := newXhsTestService(t, server)
+	_, err := svc.Parse(context.Background(), []string{
+		"https://www.xiaohongshu.com/explore/" + xhsTestNoteID,
+	})
+	if ErrorCode(err) != ErrorCookieRequired {
+		t.Fatalf("error code = %q, want %q (err=%v)", ErrorCode(err), ErrorCookieRequired, err)
+	}
+}
+
+func TestLoadXhsCookieFileAndEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/xhs_cookie"
+	if err := os.WriteFile(path, []byte("from_file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadXhsCookie(path, "from_env")
+	if err != nil || got != "from_file" {
+		t.Fatalf("file preferred: got %q err=%v", got, err)
+	}
+	got, err = LoadXhsCookie(dir+"/missing", "from_env")
+	if err != nil || got != "from_env" {
+		t.Fatalf("missing file falls back to env: got %q err=%v", got, err)
+	}
+	got, err = LoadXhsCookie("", "  env_only  ")
+	if err != nil || got != "env_only" {
+		t.Fatalf("env only: got %q err=%v", got, err)
 	}
 }
 

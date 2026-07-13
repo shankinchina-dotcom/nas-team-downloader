@@ -48,6 +48,7 @@ type Service struct {
 	resolverURL       string
 	wechatResolverURL string
 	bilibiliAPIBase   string
+	xhsCookie         string
 }
 
 const (
@@ -105,6 +106,10 @@ func NewService(rules RuleProvider, resolverURL string) *Service {
 
 func (s *Service) SetWechatResolverURL(url string) {
 	s.wechatResolverURL = strings.TrimRight(strings.TrimSpace(url), "/")
+}
+
+func (s *Service) SetXhsCookie(cookie string) {
+	s.xhsCookie = strings.TrimSpace(cookie)
 }
 
 func (s *Service) Parse(ctx context.Context, rawLinks []string) ([]Resource, error) {

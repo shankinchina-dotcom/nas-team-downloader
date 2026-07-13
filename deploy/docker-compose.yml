@@ -33,8 +33,10 @@ services:
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-30}
       DOUYIN_RESOLVER_URL: http://douyin-resolver:8090
       WECHAT_RESOLVER_URL: http://douyin-resolver:8090
+      XHS_COOKIE_FILE: ${XHS_COOKIE_FILE:-/run/secrets/xhs_cookie}
     volumes:
       - ../data:/data
+      - ./secrets:/run/secrets:ro
     depends_on:
       douyin-resolver:
         condition: service_healthy

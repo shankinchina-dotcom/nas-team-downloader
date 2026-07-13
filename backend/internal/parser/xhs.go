@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -194,6 +195,9 @@ func (s *Service) parseXhs(ctx context.Context, pageURL *url.URL) ([]Resource, e
 	for key, value := range xhsHeaders() {
 		req.Header.Set(key, value)
 	}
+	if cookie := strings.TrimSpace(s.xhsCookie); cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		// Redirect policy failures and network errors map to detail unavailable
@@ -226,7 +230,7 @@ func (s *Service) parseXhs(ctx context.Context, pageURL *url.URL) ([]Resource, e
 		return nil, &ParseError{Code: ErrorDetailUnavailable}
 	}
 
-	if isXhsLoginWall(body, finalURL) {
+	if isXhsNoteAccessBlocked(body, finalURL) {
 		return nil, &ParseError{Code: ErrorCookieRequired}
 	}
 
@@ -238,7 +242,7 @@ func (s *Service) parseXhs(ctx context.Context, pageURL *url.URL) ([]Resource, e
 
 	note, err := extractXhsNote(body, noteID)
 	if err != nil {
-		if isXhsLoginWall(body, finalURL) {
+		if isXhsNoteAccessBlocked(body, finalURL) {
 			return nil, &ParseError{Code: ErrorCookieRequired}
 		}
 		return nil, &ParseError{Code: ErrorDetailUnavailable}
@@ -282,6 +286,62 @@ func isXhsLoginWall(body []byte, pageURL *url.URL) bool {
 		strings.Contains(string(body), "\"noteId\"") ||
 		strings.Contains(string(body), "\"note_id\"")
 	return hasLoginHint && !hasNoteState
+}
+
+// isXhsNoteAccessBlocked covers login walls and anonymous anti-bot note 404s
+// (error_code 300031 / 「当前笔记暂时无法浏览」) that require a Web Cookie.
+func isXhsNoteAccessBlocked(body []byte, pageURL *url.URL) bool {
+	if isXhsLoginWall(body, pageURL) {
+		return true
+	}
+	if pageURL != nil {
+		lowerPath := strings.ToLower(pageURL.Path)
+		if strings.HasPrefix(lowerPath, "/404") || strings.Contains(lowerPath, "/404/") {
+			return true
+		}
+	}
+	text := string(body)
+	if strings.Contains(text, "300031") ||
+		strings.Contains(text, "暂时无法浏览") ||
+		strings.Contains(text, "页面不见了") {
+		return true
+	}
+	return false
+}
+
+const maxXhsCookieFileBytes = 64 * 1024
+
+// LoadXhsCookie loads optional Web Cookie for XHS SSR. Prefers cookieFile path;
+// falls back to envCookie. Empty means not configured. Never returns secret in error text.
+func LoadXhsCookie(cookieFile, envCookie string) (string, error) {
+	cookieFile = strings.TrimSpace(cookieFile)
+	if cookieFile == "" {
+		return strings.TrimSpace(envCookie), nil
+	}
+	raw, err := os.ReadFile(cookieFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return strings.TrimSpace(envCookie), nil
+		}
+		return "", errors.New("unable to read xhs cookie file")
+	}
+	if len(raw) > maxXhsCookieFileBytes {
+		return "", errors.New("xhs cookie file too large")
+	}
+	cookie := string(raw)
+	if strings.HasSuffix(cookie, "\r\n") {
+		cookie = cookie[:len(cookie)-2]
+	} else if strings.HasSuffix(cookie, "\n") {
+		cookie = cookie[:len(cookie)-1]
+	}
+	if strings.ContainsAny(cookie, "\r\n") {
+		return "", errors.New("invalid xhs cookie file")
+	}
+	cookie = strings.TrimSpace(cookie)
+	if cookie == "" {
+		return strings.TrimSpace(envCookie), nil
+	}
+	return cookie, nil
 }
 
 func extractXhsNote(body []byte, expectedNoteID string) (xhsNotePayload, error) {

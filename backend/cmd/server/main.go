@@ -51,6 +51,13 @@ func main() {
 	if wechatURL != "" {
 		parseSvc.SetWechatResolverURL(wechatURL)
 	}
+	xhsCookie, err := parser.LoadXhsCookie(cfg.XhsCookieFile, cfg.XhsCookie)
+	if err != nil {
+		log.Fatalf("load xhs cookie: %v", err)
+	}
+	if xhsCookie != "" {
+		parseSvc.SetXhsCookie(xhsCookie)
+	}
 	worker := download.NewManager(store, fileStore, cfg.MaxConcurrentDownloads, cfg.FileRetentionDays)
 	worker.Start(context.Background())
 

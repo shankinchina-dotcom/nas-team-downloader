@@ -1,5 +1,26 @@
 # Project State
 
+## 小红书 Gate B 进展（2026-07-13 续）
+
+- **匿名 SSR 探针失败**（有证据，不硬撑）：
+  - 笔记 URL 被反爬到 `/404/sec_*`，`error_code=300031`「当前笔记暂时无法浏览」
+  - 带 `xsec_token` 的笔记页在 headless Chrome 中跳转 `/login`
+  - explore 列表页有卡片态数据，但不是可下载的笔记详情流
+- **方案 B 已落地（最小）**：Go 解析支持 `XHS_COOKIE_FILE` / `XHS_COOKIE`；请求带 Cookie；300031/登录墙/404 映射 `cookie_required`
+- Compose backend 挂载 `./secrets` 只读，默认读 `/run/secrets/xhs_cookie`（文件可暂缺）
+- 单测：Cookie 头、300031→cookie_required、LoadXhsCookie 文件/env 回退；`go test ./internal/parser` 通过
+- **浏览器闭环未完成**：需老板提供**真实小红书 Web Cookie** 到忽略提交的 `deploy/secrets/xhs_cookie`（权限建议 `0600`）后，再重建 backend 验收
+- 未 push、未打 `v0.4.0`
+
+### 续作（提供 Cookie 后）
+
+```text
+1. 写入 deploy/secrets/xhs_cookie（勿提交）
+2. docker compose 重建 backend
+3. 网页粘贴公开笔记 → 自动识别 → 入队 → done
+4. 文档 + 授权后 commit/push；再谈 v0.4.0
+```
+
 ## 会话交接 / 暂停（2026-07-13 晚）
 
 老板要求：**更新文档后休息，晚点再来。**
