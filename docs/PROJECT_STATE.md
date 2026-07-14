@@ -9,9 +9,9 @@
 **方案转向**：服务器端签名逆向（x-s）确认硬阻塞后（见下段），老板决策改为挂载开源运营平台 [cv-cat/XHS_ALL_IN_ONE](https://github.com/cv-cat/XHS_ALL_IN_ONE)（MIT，自带 x-s 签名 + 采集/下载）作为**独立子平台**，控制台加「小红书」卡片**新标签跳转**。小红书走独立闭环——文件不进本站文件库/配额，账号体系独立不互通；现有四渠道链路一行未改。详见 `docs/XHS_STATUS.md`。
 
 - **改动**：submodule `xhs-all-in-one`（固定 `93fbba2`）+ `deploy/docker-compose.yml` 服务 `xhs-all-in-one`（`${XHS_AIO_PORT:-7788}:8000`、数据卷隔离 `data/xhs_aio/`、无 depends_on）+ `frontend/src/App.vue` 卡片（`openXhs` → `window.open(location.hostname:7788)`）+ `deploy/.env.example`（`.env` 未改）。**修上游两处 bug（patch 放我们仓库，不动 submodule）**：`deploy/xhs-aio/Dockerfile`（`libgl1-mesa-glx`→`libgl1`）、`deploy/xhs-aio/config.yaml`（开 `serve_static` 绕过 config 优先级 bug）。现有 `xhs-resolver` 保留不动。
-- **已验证（本机，隔离 project `xhs-aio-verify`，未碰主栈/SQLite）**：build 成功、容器 3s healthy、`/api/health` 200、**根路径 200 + 前端 HTML**（界面正常）；前端 `npm run build` 通过。端口原定 8089 与本机旧 `nas-downloader-douyin` worktree 栈冲突，改 7788。
-- **未做/待办**：① 前端卡片「点击跳转」浏览器闭环——主栈前端在 httpdows worktree、无本轮改动，需同步 + `git submodule update --init` + 重建 frontend 才能点击验收；② 生产 `SECRET_KEY` 受同一 config bug 影响 env 不生效，NAS 上线前需另解。
-- **未 commit/push**。
+- **已验证（本机）**：build 成功、容器 3s healthy、`/api/health` 200、根路径 200 + 前端 HTML；前端 `npm run build` 通过。**浏览器闭环已验证**：主前端 `http://localhost:8088` 点「打开小红书工作台 ↗」新标签开 `http://localhost:7788`，端口 7788↔7788 一致，健康检查 ok。**主前端视觉升级已验收**：小红书按钮红 CTA + 四平台品牌色 logo（PlatformIcon 内联 SVG），硬刷 8088 可见。端口原定 8089 与本机旧 `nas-downloader-douyin` worktree 栈冲突，改 7788。
+- **已知问题 / 待办**：① 7788 打开后偶发卡"验证登录状态"——**非代码 bug**，系浏览器侧 localStorage 残留旧 `spider_xhs_refresh_token`（密钥漂移致验签失败），清 localStorage / 无痕窗口即可；② 生产 `SECRET_KEY` 受 config bug 影响 env 不生效，NAS 上线前需另解（gitignore override yaml 写生产 secret，或给上游提 bug）。
+- **未 commit/push**：视觉升级三文件（`App.vue` / `styles.css` / `components/PlatformIcon.vue`）尚未 commit，待与文档一起提交（须经老板授权）。
 
 ## 小红书搁置状态（2026-07-14）
 
@@ -95,7 +95,7 @@
 | B 站 | ✅ v0.3.0 | 已验收 |
 | 抖音 | ✅ v0.3.0 | 已验收 |
 | 视频号 | ✅ v0.3.0 | 已验收 |
-| 小红书 | 🔀 独立子平台跳转 / **本机验证通过** | XHS_ALL_IN_ONE（7788）新标签跳转，不进本站文件库；build+界面+health 已验，点击闭环待做 |
+| 小红书 | 🔀 独立子平台跳转 / **本机验证通过** | XHS_ALL_IN_ONE（7788）新标签跳转，不进本站文件库；build+界面+health+点击闭环已验，主前端品牌色/logo 已上 |
 
 ### 续作红线
 

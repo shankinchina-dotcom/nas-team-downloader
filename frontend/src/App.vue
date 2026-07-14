@@ -12,6 +12,17 @@ import {
 import { channelLabel, clearableTaskCount, filterTasksByPlatform, taskChannelOptions } from './taskChannels'
 import { LIST_DISPLAY_LIMIT, listLimitHint } from './listLimits'
 import { createTaskPoller } from './taskPolling'
+import PlatformIcon from './components/PlatformIcon.vue'
+
+// 平台品牌色与图标名（填充到 task-channels tab 与按钮）
+const platformMeta: Record<string, { icon: string; color: string }> = {
+  all: { icon: '', color: '#8ca8c6' },
+  xhs: { icon: 'xhs', color: '#FF2442' },
+  douyin: { icon: 'douyin', color: '#FE2C55' },
+  wechat: { icon: 'wechat', color: '#07C160' },
+  bilibili: { icon: 'bilibili', color: '#FB7299' },
+  direct: { icon: '', color: '#8ca8c6' }
+}
 
 // 小红书运营子平台（XHS_ALL_IN_ONE）独立端口，点击在新标签打开：本机跳 localhost:7788，NAS 跳 NAS-IP:7788。
 const XHS_AIO_PORT = 7788
@@ -47,7 +58,12 @@ let refreshRequest: Promise<void> | null = null
 
 const isAdmin = computed(() => user.value?.role === 'admin')
 const hasActiveTasks = computed(() => tasks.value.some(task => ['queued', 'running'].includes(task.status)))
-const taskChannels = computed(() => taskChannelOptions(tasks.value))
+const taskChannels = computed(() =>
+  taskChannelOptions(tasks.value).map(ch => {
+    const meta = platformMeta[ch.value] || { icon: '', color: '#8ca8c6' }
+    return { ...ch, icon: meta.icon, color: meta.color }
+  })
+)
 const visibleTasks = computed(() => filterTasksByPlatform(tasks.value, selectedTaskPlatform.value))
 const currentClearableTaskCount = computed(() => clearableTaskCount(tasks.value, selectedTaskPlatform.value))
 const tasksListHint = computed(() => listLimitHint(tasks.value.length, LIST_DISPLAY_LIMIT))
@@ -457,11 +473,11 @@ function errorMessage(err: unknown) {
 
       <section class="panel xhs-external">
         <div class="panel-title">
-          <h2>小红书 <span class="ext-badge">外部工具 ↗</span></h2>
+          <h2><span class="plat-dot" style="background:#FF2442"></span>小红书 <span class="ext-badge">外部工具 ↗</span></h2>
         </div>
         <p>小红书采集与下载在独立工作台完成，文件不进本站文件库、不计配额，需单独注册并登录小红书账号。</p>
         <div class="actions">
-          <button class="primary" @click="openXhs">打开小红书工作台 ↗</button>
+          <button class="xhs-btn" @click="openXhs"><PlatformIcon name="xhs" /> 打开小红书工作台 ↗</button>
         </div>
       </section>
 
@@ -494,8 +510,11 @@ function errorMessage(err: unknown) {
               role="tab"
               :aria-selected="selectedTaskPlatform === channel.value"
               :class="{ active: selectedTaskPlatform === channel.value }"
+              :style="{ '--plat': channel.color }"
               @click="selectedTaskPlatform = channel.value"
             >
+              <PlatformIcon v-if="channel.icon" :name="channel.icon" />
+              <span class="plat-dot" :style="{ background: channel.color }"></span>
               {{ channel.label }} <span>{{ channel.count }}</span>
             </button>
           </div>

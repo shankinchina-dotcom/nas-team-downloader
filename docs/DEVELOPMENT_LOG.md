@@ -31,6 +31,24 @@
 
 **未 commit/push**。
 
+### 主前端小红书卡片视觉升级 + 7788 登录卡死排查（本机验收完成）
+
+**主前端视觉升级（老板硬刷验收通过）**：
+- 新增 `frontend/src/components/PlatformIcon.vue`：内联 SVG 单色 logo 组件（`xhs`/`douyin`/`wechat`/`bilibili`），`currentColor` 继承品牌色，NAS 内网离线、无外链。
+- `frontend/src/App.vue`「小红书 外部工具」卡片：`打开小红书工作台 ↗` 按钮改为小红书红实色 CTA（`.xhs-btn`，`#FF2442`）+ 左侧 `<PlatformIcon name="xhs">`；`task-channels` 各渠道 tab 前加 `<PlatformIcon :name="channel.icon">` + 品牌色小圆点，选中态品牌色描边。
+- 品牌 hex：小红书 `#FF2442`、抖音 `#FE2C55`、微信 `#07C160`、B站 `#FB7299`。仅小红书一个红 CTA 点睛，tab 用细描边/小圆点，其余维持深蓝低饱和情报终端风格（品牌色出现面 <5%）。
+- `frontend/src/styles.css`：新增 `.xhs-btn`、`.plat-dot`、`.task-channels button.active` 品牌色描边。
+- 已同步 httpdows 运行栈 + 重建 frontend 容器（deploy-frontend-1，新 bundle 含四平台色 + `PlatformIcon` + `xhs-btn`）。老板 `Cmd+Shift+R` 硬刷 `http://localhost:8088` 验收通过。
+
+**7788「一直在验证登录状态」排查结论（非代码 bug）**：
+- 现象：点「打开小红书工作台 ↗」新标签开 7788，卡在"验证登录状态"不进登录页。
+- 多轮排查**排除**：① 前端请求链——`api.ts` 拦截器 `_authRetry` 守卫本来就在（132/142/173 行），`use-auth.ts` 的 `bootstrap()` 有 try/catch，401 会 `clearAuthTokens` → 落登录页，不会死循环；② 服务端——三个认证接口（`/auth/me` 无 token→401、空 body→422、`/auth/refresh` 传 garbage→500）均 <10ms 返回，无重定向，CORS 头齐全，API 相对 `/api` 没写死端口；③ 已下发的 bundle 含 `_authRetry` 守卫与 `验证登录状态`/`登录已过期` 文案（运行的是正确构建，守卫未丢）。
+- **根因**：浏览器侧 localStorage 残留 `spider_xhs_refresh_token`（旧 token，过期/密钥漂移致验签失败）→ 前端 bootstrap 走到 refresh 分支卡在 `checking` 态。属**会话恢复**问题，非 API/服务端 bug。
+- **处置**：本轮未改 7788 代码（避免误改放大问题）。用户侧清 localStorage / 无痕窗口开 7788 即可进登录页。
+- **附**：上游 `config.py` 用 `Settings(**yaml_values)` 压过 env 的 bug（`SECRET_KEY` env 不生效）是旧 token 集体失效的**促成因素**——重建/重启后密钥漂移会让之前登录存的 refresh token 验签失败。生产上线前仍须修（gitignore override yaml 写生产 secret，或给上游提 bug）。
+
+**未 commit/push**：视觉升级三文件（`App.vue` / `styles.css` / `components/PlatformIcon.vue`）改动尚未 commit，待与本文档一起提交（须经老板授权）。
+
 ### 小红书 0/5 根因定位完成 + 搁置
 
 **容器运行路径发现**：`docker inspect` 显示容器 bind mount 源是 `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/`，不是工作目录。运行时文件（cookie/secrets）必须写到 httpdows 路径。已写入 `AGENTS.md`「容器运行路径」段。

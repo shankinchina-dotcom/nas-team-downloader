@@ -40,6 +40,30 @@ button.primary {
   font-weight: 700;
 }
 
+/* 小红书实色 CTA：唯一铺满品牌红的按钮，用于点睛 */
+.xhs-btn {
+  background: #FF2442;
+  border-color: #FF2442;
+  color: #fff;
+  font-weight: 700;
+}
+
+.xhs-btn:hover:not(:disabled) {
+  background: #e51d3a;
+  border-color: #e51d3a;
+}
+
+/* 平台品牌小圆点（8px） */
+.plat-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--plat, currentColor);
+  flex: none;
+  vertical-align: 1px;
+}
+
 button.danger {
   border-color: rgba(255, 126, 126, 0.45);
   color: #ffb0b0;
@@ -239,11 +263,13 @@ h2 {
 
 .task-channels button {
   flex: 0 0 auto;
+  color: var(--plat, #e6eef8);
+  border-color: color-mix(in srgb, var(--plat, #8bbdff) 42%, transparent);
 }
 
 .task-channels button.active {
-  background: rgba(53, 183, 255, 0.18);
-  border-color: #35b7ff;
+  background: color-mix(in srgb, var(--plat, #35b7ff) 12%, transparent);
+  border-color: var(--plat, #35b7ff);
 }
 
 .task-channels button span {
