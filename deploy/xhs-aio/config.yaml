@@ -1,0 +1,13 @@
+# XHS_ALL_IN_ONE 运行时配置覆盖（merge 到镜像内置 config/default.yaml）。
+# 通过 compose 的 CONFIG_FILE=/app/config/override.yaml 生效。
+#
+# ⚠️ 安全红线：本文件会提交进 git，切勿在此填写 secret_key / fernet_key 等生产密钥
+# （上游 default.yaml 的 dev-only-change-me 会被 config.py 优先级 bug 覆盖，且填此处即泄露）。
+# 生产密钥请经本地 gitignore 文件挂载覆盖，勿入仓库。
+#
+# 为什么需要它：上游 config.py 用 Settings(**yaml_values) 把 yaml 值当显式参数传给
+# pydantic，显式参数优先级高于环境变量，导致 default.yaml 的 serve_static:false 压过了
+# 环境变量 FRONTEND_SERVE_STATIC=true。要让后端 serve 前端静态（否则根路径 404），
+# 必须在 yaml 层开启。default.yaml 先加载、本文件后加载覆盖（config.py 是逐 key merge）。
+frontend:
+  serve_static: true

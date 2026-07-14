@@ -13,6 +13,12 @@ import { channelLabel, clearableTaskCount, filterTasksByPlatform, taskChannelOpt
 import { LIST_DISPLAY_LIMIT, listLimitHint } from './listLimits'
 import { createTaskPoller } from './taskPolling'
 
+// 小红书运营子平台（XHS_ALL_IN_ONE）独立端口，点击在新标签打开：本机跳 localhost:7788，NAS 跳 NAS-IP:7788。
+const XHS_AIO_PORT = 7788
+function openXhs() {
+  window.open(`${location.protocol}//${location.hostname}:${XHS_AIO_PORT}`, '_blank', 'noopener')
+}
+
 const user = ref<User | null>(null)
 const username = ref('')
 const password = ref('')
@@ -446,6 +452,16 @@ function errorMessage(err: unknown) {
             <button v-if="isAdmin" @click="createInvite">生成邀请码</button>
           </div>
           <p v-if="inviteCode" class="invite">邀请码：{{ inviteCode }}</p>
+        </div>
+      </section>
+
+      <section class="panel xhs-external">
+        <div class="panel-title">
+          <h2>小红书 <span class="ext-badge">外部工具 ↗</span></h2>
+        </div>
+        <p>小红书采集与下载在独立工作台完成，文件不进本站文件库、不计配额，需单独注册并登录小红书账号。</p>
+        <div class="actions">
+          <button class="primary" @click="openXhs">打开小红书工作台 ↗</button>
         </div>
       </section>
 

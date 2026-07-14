@@ -1,0 +1,3 @@
+[submodule "xhs-all-in-one"]
+	path = xhs-all-in-one
+	url = https://github.com/cv-cat/XHS_ALL_IN_ONE.git

@@ -4,6 +4,24 @@
 > 含：代码文件地图、关键 commit、5 条 live 失败证据、下一 agent 排查步骤。  
 > 不要只在本文或 `DEVELOPMENT_LOG` 里「扫一眼」——小红书开发与问题记录以 `XHS_STATUS.md` 为准。
 
+## 小红书改走独立子平台 XHS_ALL_IN_ONE（2026-07-14 最新）
+
+**方案转向**：服务器端签名逆向（x-s）确认硬阻塞后（见下段），老板决策改为挂载开源运营平台 [cv-cat/XHS_ALL_IN_ONE](https://github.com/cv-cat/XHS_ALL_IN_ONE)（MIT，自带 x-s 签名 + 采集/下载）作为**独立子平台**，控制台加「小红书」卡片**新标签跳转**。小红书走独立闭环——文件不进本站文件库/配额，账号体系独立不互通；现有四渠道链路一行未改。详见 `docs/XHS_STATUS.md`。
+
+- **改动**：submodule `xhs-all-in-one`（固定 `93fbba2`）+ `deploy/docker-compose.yml` 服务 `xhs-all-in-one`（`${XHS_AIO_PORT:-7788}:8000`、数据卷隔离 `data/xhs_aio/`、无 depends_on）+ `frontend/src/App.vue` 卡片（`openXhs` → `window.open(location.hostname:7788)`）+ `deploy/.env.example`（`.env` 未改）。**修上游两处 bug（patch 放我们仓库，不动 submodule）**：`deploy/xhs-aio/Dockerfile`（`libgl1-mesa-glx`→`libgl1`）、`deploy/xhs-aio/config.yaml`（开 `serve_static` 绕过 config 优先级 bug）。现有 `xhs-resolver` 保留不动。
+- **已验证（本机，隔离 project `xhs-aio-verify`，未碰主栈/SQLite）**：build 成功、容器 3s healthy、`/api/health` 200、**根路径 200 + 前端 HTML**（界面正常）；前端 `npm run build` 通过。端口原定 8089 与本机旧 `nas-downloader-douyin` worktree 栈冲突，改 7788。
+- **未做/待办**：① 前端卡片「点击跳转」浏览器闭环——主栈前端在 httpdows worktree、无本轮改动，需同步 + `git submodule update --init` + 重建 frontend 才能点击验收；② 生产 `SECRET_KEY` 受同一 config bug 影响 env 不生效，NAS 上线前需另解。
+- **未 commit/push**。
+
+## 小红书搁置状态（2026-07-14）
+
+**小红书解析搁置**：根因定位完成，是小红书反爬升级（笔记页面 GET 需 x-s 签名，前端 JS 生成），XHS-Downloader 服务器端方案（新旧版本）都无法解决，HTTP 400。
+
+- 2026-07-14 完整排查：cookie 有效（从 Chrome 解密）、新鲜 xsec_token、完整 header、宿主机 IP → 都 400。
+- 从 GitHub 最新源码构建镜像也 400，确认是架构限制（服务器端不执行 JS）。
+- **下个 agent 重启排查前**，先读 `docs/XHS_STATUS.md`「下一 agent 该做什么」：先分析小红书反爬原理 → 研究合适 GitHub 项目 → 更新文档 → 再实现。
+- v0.4.0 搁置，稳定线仍为 v0.3.0。
+
 ## 会话交接（2026-07-13 深夜，给下一 agent）
 
 老板要求：**更新文档，后续其他 agent 接手。**  
@@ -77,7 +95,7 @@
 | B 站 | ✅ v0.3.0 | 已验收 |
 | 抖音 | ✅ v0.3.0 | 已验收 |
 | 视频号 | ✅ v0.3.0 | 已验收 |
-| 小红书 | 🔧 接线完成 / **live 未过** | XHS-Downloader 旁路；5 条实网 0/5 |
+| 小红书 | 🔀 独立子平台跳转 / **本机验证通过** | XHS_ALL_IN_ONE（7788）新标签跳转，不进本站文件库；build+界面+health 已验，点击闭环待做 |
 
 ### 续作红线
 

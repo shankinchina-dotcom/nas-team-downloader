@@ -3,6 +3,50 @@
 > **小红书开发与问题专档：[`docs/XHS_STATUS.md`](./XHS_STATUS.md)**  
 > 代码地图、失败证据、下一 agent 步骤以专档为准；本日志保留时间线流水。
 
+## 2026-07-14
+
+### 小红书改走独立子平台 XHS_ALL_IN_ONE 跳转（本机验证通过：build + 起 + 界面 + health）
+
+**决策**：小红书服务器端签名逆向硬阻塞（x-s 签名，见下条），改为挂载开源运营平台 [cv-cat/XHS_ALL_IN_ONE](https://github.com/cv-cat/XHS_ALL_IN_ONE)（MIT，自带 x-s 签名 + 采集/下载）作为**独立子平台**，控制台加「小红书」卡片**新标签跳转**。产品形态：小红书走独立闭环，**文件不进本站文件库/配额**，账号体系独立不互通；现有四渠道（B站/直链/抖音/视频号）链路一行未改。
+
+**改动**：
+- submodule `xhs-all-in-one` 固定到 `93fbba2`（`.gitmodules`）。
+- `deploy/docker-compose.yml` 新增服务 `xhs-all-in-one`：端口 `${XHS_AIO_PORT:-7788}:8000`（原定 8089 与本机旧 `nas-downloader-douyin` worktree 栈的前端冲突，改 7788），数据卷隔离到 `data/xhs_aio/`（独立 SQLite，不碰 `data/app.db`），healthcheck `/api/health`，**不加 depends_on**。现有 `xhs-resolver` 保留不动。
+- `deploy/.env.example` 加 `XHS_AIO_PORT=7788`、`XHS_AIO_SECRET_KEY`（`deploy/.env` 未改）。
+- `frontend/src/App.vue`：`<script setup>` 加 `openXhs()`（`window.open(${location.protocol}//${location.hostname}:7788)`，本机/NAS 自适应，无需环境变量注入）；`.grid` 加「小红书」卡片，复用 `.panel`/`button.primary`。
+- **修上游两处 bug（不改 submodule，patch 放我们仓库、随 GitHub 分发）**：
+  - `deploy/xhs-aio/Dockerfile`（修正副本，compose `build.dockerfile` 指向它，context 仍是 submodule）：上游用 `libgl1-mesa-glx`，Debian trixie 已移除→apt exit 100，改为 `libgl1`。
+  - `deploy/xhs-aio/config.yaml`（compose 挂载 + `CONFIG_FILE` 指向）：上游 `config.py` 用 `Settings(**yaml_values)` 把 yaml 当显式参数，压过环境变量，导致 `default.yaml` 的 `serve_static:false` 盖掉 env `FRONTEND_SERVE_STATIC=true`，根路径 404。override yaml 开 `serve_static:true`（config.py 逐 key merge，只覆盖此项）。
+
+**已验证（本机，隔离 project `xhs-aio-verify`，未碰运行中的主栈/SQLite）**：
+- `docker compose build`：修正 Dockerfile 后 build 成功（首次因 BuildKit 并行 npm+apt 瞬时 OOM，前端 stage 缓存后重试通过；VM 内存 7.75G）。
+- `up` 后容器 3s `healthy`；`GET /api/health` → 200 `{"status":"ok","service":"spider-xhs"}`；**根路径 200 + 前端 HTML**（`<title>Spider_XHS Operations</title>`，加载 assets）。
+- `frontend/ npm run build` 通过（端口改 7788 后 vue-tsc + vite）。
+- 端口踩坑：首次 `up` 撞 8089（被旧 douyin worktree 前端占），且 curl 到假阳性 `{"ok":true}`（那是旧栈前端）；换 7788 后为真 XHS_ALL_IN_ONE。
+
+**待办 / 未做**：
+- **前端卡片点击→新标签跳转的浏览器闭环**未做：运行中的主栈前端在 httpdows worktree、不含本轮改动；需先同步改动到该 worktree + `git submodule update --init xhs-all-in-one` 并重建 frontend，才能真实点击验收。
+- **生产 `SECRET_KEY` 隐患**：受同一 config bug 影响，`SECRET_KEY` env 当前被 default.yaml 的 `dev-only-change-me` 压过、**不生效**。本机验证无碍；NAS 上线前需另解（gitignore 的 override yaml 写生产 secret，或给上游提 bug）。
+- 验证容器（project `xhs-aio-verify`，端口 7788）暂留供浏览器查看界面，收尾时 `down`。
+
+**未 commit/push**。
+
+### 小红书 0/5 根因定位完成 + 搁置
+
+**容器运行路径发现**：`docker inspect` 显示容器 bind mount 源是 `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/`，不是工作目录。运行时文件（cookie/secrets）必须写到 httpdows 路径。已写入 `AGENTS.md`「容器运行路径」段。
+
+**cookie 解密成功**：从老板当前 Chrome 会话解密 15 条 `.xiaohongshu.com` 域 cookie（含 HttpOnly 的 `web_session`），用 macOS Keychain + PBKDF2 + AES-128-CBC 解密，写入 `httpdows/deploy/secrets/xhs_cookie`。
+
+**根因定位**：上游日志实际错误是 **HTTP 400 Bad Request**。排除四个假设：xsec_token 过期（新鲜链接也 400）✗、请求头不完整（完整 header 也 400）✗、IP 问题（宿主机也 400）✗、cookie 不完整（加 acw_tc 16 条还 400）✗。
+
+**根因**：小红书反爬升级，笔记页面 GET 需 **x-s 签名**（前端 JS 生成），服务器端单纯 HTTP 请求被 400。浏览器有 JS 自动签名所以能打开。
+
+**选项 1b 验证**：从 GitHub 最新源码构建镜像（新 digest `2942a7d...`），测试还是 400。XHS-Downloader 最新源码也无法解决，是架构限制（服务器端不执行 JS）。
+
+**结论：硬阻塞，搁置。** docker-compose.yml 已恢复到 Docker Hub 镜像（digest 固定），临时构建镜像已清理。下个 agent 重启排查前先读 `docs/XHS_STATUS.md`「下一 agent 该做什么」：先分析反爬原理 → 研究合适 GitHub 项目 → 更新文档 → 再实现。
+
+**未 commit/push**：文档改动待老板授权推送。
+
 ## 2026-07-13
 
 ### 文档可发现性：小红书专档 + AGENTS 入口

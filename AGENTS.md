@@ -8,6 +8,15 @@
 - `docs/`: operator notes and API notes.
 - `data/`: runtime SQLite database and downloads. This directory is ignored and must not be committed.
 
+## 容器运行路径（重要，先读）
+
+**Docker 容器实际从 grok worktree `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/` 运行，不是默认工作目录 `/Users/shankluo/AI/Codex/imgxiugai/`。**
+
+- 容器（`xhs-resolver`、`backend` 等）的 bind mount 源指向 `httpdows/` 下的 `deploy/secrets`、`data` 等。用 `docker inspect <容器名> --format '{{range .Mounts}}{{.Type}}: {{.Source}} -> {{.Destination}}{{println}}{{end}}'` 可确认实际挂载源。
+- **运行时文件（cookie、secrets、`.env`、`data/`）必须写到 `httpdows/` 路径，否则容器读不到。** 写到默认工作目录的 `deploy/secrets/` 不会生效。
+- 代码和文档改动在任一 worktree 做都可以（同一 git 仓库），commit/push 后另一 worktree `git pull` 同步。
+- 踩坑记录（2026-07-14）：排查小红书时 cookie 写到了工作目录，但容器读的是 httpdows 路径，导致一直用旧 cookie，浪费多轮排查。
+
 ## Startup Routine For Any AI Worker
 
 Before making changes, read these files in order:

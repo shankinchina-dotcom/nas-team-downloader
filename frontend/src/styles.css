@@ -211,6 +211,18 @@ h2 {
   margin-bottom: 14px;
 }
 
+.ext-badge {
+  font-size: 12px;
+  font-weight: 500;
+  color: #8bbdff;
+  opacity: 0.72;
+  border: 1px solid rgba(139, 189, 255, 0.32);
+  border-radius: 4px;
+  padding: 1px 7px;
+  margin-left: 10px;
+  white-space: nowrap;
+}
+
 .task-toolbar {
   display: flex;
   align-items: center;

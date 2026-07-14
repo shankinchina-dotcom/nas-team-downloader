@@ -13,3 +13,4 @@ frontend/dist/
 deploy/secrets/
 outputs/
 canvas/
+.workbuddy/

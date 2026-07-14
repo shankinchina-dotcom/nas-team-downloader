@@ -74,6 +74,35 @@ services:
     networks:
       - nas_downloader
 
+  # cv-cat/XHS_ALL_IN_ONE (MIT) 独立小红书运营子平台。前端仅新标签跳转，不接入下载闭环。
+  # 无预发布镜像，必须从 submodule 源码构建（多阶段 React + FastAPI）。
+  xhs-all-in-one:
+    build:
+      context: ../xhs-all-in-one
+      # 上游 Dockerfile 包名过时（libgl1-mesa-glx），改用仓库内修正副本；context 仍是 submodule 源码。
+      dockerfile: ../deploy/xhs-aio/Dockerfile
+    container_name: xhs-all-in-one
+    restart: unless-stopped
+    ports:
+      - "${XHS_AIO_PORT:-7788}:8000"
+    environment:
+      SECRET_KEY: ${XHS_AIO_SECRET_KEY:-dev-change-me}
+      # 上游 config 优先级 bug：env 被 yaml 压过，serve_static 只能靠此 override yaml 开启。
+      CONFIG_FILE: /app/config/override.yaml
+    volumes:
+      - ./xhs-aio/config.yaml:/app/config/override.yaml:ro
+      - ../data/xhs_aio/data:/app/data
+      - ../data/xhs_aio/media:/app/backend/app/storage/media
+      - ../data/xhs_aio/exports:/app/backend/app/storage/exports
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - nas_downloader
+
 networks:
   nas_downloader:
 
