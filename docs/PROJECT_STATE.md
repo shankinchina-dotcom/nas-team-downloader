@@ -4,6 +4,21 @@
 > 含：代码文件地图、关键 commit、5 条 live 失败证据、下一 agent 排查步骤。
 > 不要只在本文或 `DEVELOPMENT_LOG` 里「扫一眼」——小红书开发与问题记录以 `XHS_STATUS.md` 为准。
 
+## Gate 4：设计已批准，等待规格审阅（2026-07-15）
+
+**已确认设计**：同域名 `/xhs/`；DSM 整域名反代到主前端 `8088`，项目 Nginx 分流；受控 fork 固化 Gate 2/3 与基础路径支持；私有 GHCR 双架构镜像；DS220+ 原装 2GB 按并发 1 的限制模式试运行；旧 XHS 数据停机备份，新密钥使用全新 XHS 数据目录，不做数据库迁移。
+
+**规格文档**：`docs/superpowers/specs/2026-07-15-gate4-nas-path-ghcr-design.md`。
+
+**当前边界**：仅完成设计与中文规格，尚未创建 fork、修改业务代码/CI、发布镜像、写真实密钥、停止容器、迁移数据、部署 NAS 或修改 DSM/Cloudflare。
+
+### Next Owner
+
+- **当前轮到**：老板。
+- **当前任务**：审阅 Gate 4 规格文档。
+- **下一轮负责 Agent**：Codex。
+- **下一轮启动条件**：老板明确确认规格后，Codex 才能编写实施计划；确认规格不等于放行 Gate 4A 实施。
+
 ## Gate 3：XHS 安全加固（2026-07-15，本地 commit，未部署现网）
 
 **范围**：唯一代码源 `imgxiugai` 内 `deploy/xhs-aio/Dockerfile` 构建期补丁 + compose + `.env.example` + 文档。**不改** submodule 树/指针、**不改** httpdows、**不读/改** 真实 `.env`/secrets/SQLite、**不** stop/recreate 现网容器。

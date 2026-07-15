@@ -5,6 +5,18 @@
 
 ## 2026-07-15
 
+### Gate 4：同域名路径、私有 GHCR 与 DS220+ 2GB 试运行设计
+
+**老板已确认**：`/xhs/` 同域名路径；受控 fork；旧 XHS 数据备份后使用全新数据目录；私有 GHCR + NAS 只读 Token；DS220+ 原装 2GB 采用并发 1 的限制试运行模式。
+
+**设计输出**：新增 `docs/superpowers/specs/2026-07-15-gate4-nas-path-ghcr-design.md`，固化请求路由、fork 边界、双架构镜像、资源上限、数据/密钥顺序、回滚、自动化和网页按钮验收标准，并拆为 Gate 4A 至 4E。
+
+**现有文档收敛**：保留本文件、`PROJECT_STATE.md`、`XHS_STATUS.md` 中此前未提交的 Gate 3 独立审核结论，并将已过期的 Next Owner 更新到 Gate 4 规格审阅。
+
+**未执行**：未创建 fork、未改代码/CI、未发布 GHCR、未操作 `.env`/密钥/SQLite、未停止容器、未迁移数据、未部署 NAS、未修改 DSM/Cloudflare、未 push。
+
+**Next Owner**：老板审阅规格；明确确认后由 Codex 编写实施计划，不自动进入 Gate 4A。
+
 ### Gate 3：XHS 注册与生产密钥配置加固（本地 commit，未 push，未动现网）
 
 **边界**：只改唯一源 `deploy/xhs-aio/Dockerfile`、`deploy/docker-compose.yml`、`deploy/.env.example`、三份 docs。**不改** submodule、httpdows、真实 `.env`/secrets/data、主栈容器。
@@ -23,6 +35,8 @@
 - **现网 httpdows 栈仍运行旧镜像**；未切换、未迁移数据。
 
 **未做 / 留给 Gate 4+**：NAS 反代与 HTTPS 7788、DEPLOY_NAS 运维、现网重建、真实密钥写入、业务闭环。
+
+**独立审核（Codex）**：Gate 3 commit、配置优先级、生产密钥校验和注册开关黑盒复验通过；Critical 0、Important 0。现网容器仍为旧镜像，未进入 Gate 4。
 
 ### Gate 2-fix：校正 XHS 登录根因与构建验证边界（仅文档，本地 commit，未 push）
 
