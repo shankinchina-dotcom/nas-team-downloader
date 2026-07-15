@@ -1,17 +1,15 @@
 # ==============================================================================
 # 本文件是 XHS_ALL_IN_ONE 上游 Dockerfile 的本地修正副本，构建 context 仍指向
 # submodule 源码 ../xhs-all-in-one（见 deploy/docker-compose.yml 的 xhs-all-in-one）。
-# 不扩大 build context，不把 deploy/ 或 data/ 送入构建。
+# 不扩大 build context，不把 deploy/ 或 data/ 送入构建。不修改 submodule 工作树。
 #
 # 本地改动（相对上游）：
 # 1) apt 包名 libgl1-mesa-glx -> libgl1
-#    上游用的 libgl1-mesa-glx 在当前 Debian（python:3.11-slim 的 base）已被移除，
-#    apt 报 "no installation candidate"（exit 100），build 失败。libgl1 是等价替代。
-# 2) frontend/src/lib/api.ts：refreshAccessToken 请求携带 { _authRetry: true }
-#    防止 401 拦截器对 /auth/refresh 递归重试。补丁在 Stage1 COPY 之后、npm build
-#    之前用 node 做精确字符串替换，并断言旧串只命中 1 次。不修改 submodule 树。
+# 2) frontend/src/lib/api.ts：refreshAccessToken 携带 { _authRetry: true }（Gate 2）
+# 3) backend/app/core/config.py：env 优先于 YAML；registration_enabled；生产 SECRET_KEY 校验（Gate 3）
+# 4) backend/app/api/auth.py：registration_enabled=false 时注册返回 403（Gate 3）
 #
-# 维护提示：submodule bump 后需比对上游 Dockerfile 与 api.ts refresh 片段，同步本文件。
+# 维护提示：submodule bump 后需比对上游对应文件；补丁断言命中次数，0/多次则 build 失败。
 # ==============================================================================
 # Stage 1: Build the frontend (React + Vite)
 # Stage 2: Build the Python application with pre-built frontend assets
@@ -60,6 +58,111 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy project source
 COPY . .
+
+# ---------------------------------------------------------------------------
+# Gate 3: 确定性补丁 config.py（env > YAML；registration_enabled；生产密钥校验）
+# ---------------------------------------------------------------------------
+RUN python - <<'PY'
+from pathlib import Path
+
+path = Path("backend/app/core/config.py")
+src = path.read_text(encoding="utf-8")
+
+# 1) Settings 增加 registration_enabled
+old_fields = '''    # Security
+    secret_key: str = "dev-only-change-me"
+    fernet_key: str = ""
+
+    # Server'''
+new_fields = '''    # Security
+    secret_key: str = "dev-only-change-me"
+    fernet_key: str = ""
+    # Gate 3: registration off by default; enable only via REGISTRATION_ENABLED=true
+    registration_enabled: bool = False
+
+    # Server'''
+n = src.count(old_fields)
+if n != 1:
+    raise SystemExit(f"config security fields patch: expected 1 match, got {n}")
+src = src.replace(old_fields, new_fields, 1)
+
+# 2) get_settings：env 优先于 YAML kwargs + 生产密钥校验
+old_get = '''@lru_cache
+def get_settings() -> Settings:
+    yaml_values = _load_yaml_config()
+    return Settings(**yaml_values)
+'''
+new_get = '''@lru_cache
+def get_settings() -> Settings:
+    yaml_values = _load_yaml_config()
+    # Gate 3: env beats YAML. Settings(**kwargs) treats kwargs as explicit, so drop any
+    # Settings field whose env name is present before constructing BaseSettings.
+    filtered: Dict[str, Any] = {}
+    for key, value in yaml_values.items():
+        if key.upper() in os.environ:
+            continue
+        filtered[key] = value
+    settings = Settings(**filtered)
+    if str(settings.environment).lower() == "production":
+        secret = settings.secret_key or ""
+        forbidden = {"", "dev-only-change-me", "dev-change-me"}
+        if secret in forbidden or len(secret) < 32:
+            raise RuntimeError(
+                "Insecure or missing SECRET_KEY for production: "
+                "must be set, not a known development default, and at least 32 characters"
+            )
+    return settings
+'''
+n = src.count(old_get)
+if n != 1:
+    raise SystemExit(f"config get_settings patch: expected 1 match, got {n}")
+src = src.replace(old_get, new_get, 1)
+
+required = (
+    "registration_enabled: bool = False",
+    "if key.upper() in os.environ:",
+    "Insecure or missing SECRET_KEY for production",
+)
+for marker in required:
+    if marker not in src:
+        raise SystemExit(f"config precedence/security patch: missing marker: {marker}")
+
+path.write_text(src, encoding="utf-8")
+print("config precedence/security patch applied (1 hit each)")
+PY
+
+# ---------------------------------------------------------------------------
+# Gate 3: 确定性补丁 auth.py（注册默认关闭）
+# ---------------------------------------------------------------------------
+RUN python - <<'PY'
+from pathlib import Path
+
+path = Path("backend/app/api/auth.py")
+src = path.read_text(encoding="utf-8")
+old = '''@router.post("/register")
+def register(credentials: AuthCredentials, db: Session = Depends(get_db)):
+    username = credentials.username.strip()
+    existing_user = db.scalar(select(User).where(User.username == username))
+'''
+new = '''@router.post("/register")
+def register(credentials: AuthCredentials, db: Session = Depends(get_db)):
+    from backend.app.core.config import get_settings
+    if not get_settings().registration_enabled:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Registration is disabled")
+    username = credentials.username.strip()
+    existing_user = db.scalar(select(User).where(User.username == username))
+'''
+n = src.count(old)
+if n != 1:
+    raise SystemExit(f"registration guard patch: expected 1 match, got {n}")
+src = src.replace(old, new, 1)
+if "Registration is disabled" not in src:
+    raise SystemExit("registration guard patch: missing detail marker")
+if src.count("if not get_settings().registration_enabled:") != 1:
+    raise SystemExit("registration guard patch: registration_enabled check count != 1")
+path.write_text(src, encoding="utf-8")
+print("registration guard patch applied (1 hit)")
+PY
 
 # Copy pre-built frontend from Stage 1
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist

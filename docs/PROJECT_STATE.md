@@ -4,6 +4,20 @@
 > 含：代码文件地图、关键 commit、5 条 live 失败证据、下一 agent 排查步骤。
 > 不要只在本文或 `DEVELOPMENT_LOG` 里「扫一眼」——小红书开发与问题记录以 `XHS_STATUS.md` 为准。
 
+## Gate 3：XHS 安全加固（2026-07-15，本地 commit，未部署现网）
+
+**范围**：唯一代码源 `imgxiugai` 内 `deploy/xhs-aio/Dockerfile` 构建期补丁 + compose + `.env.example` + 文档。**不改** submodule 树/指针、**不改** httpdows、**不读/改** 真实 `.env`/secrets/SQLite、**不** stop/recreate 现网容器。
+
+**机制**：
+1. **配置优先级**：镜像内 `config.py` 的 `get_settings` 在 `Settings(**yaml)` 前丢弃「环境中已存在同名字段」的 YAML 值，使 **env > YAML**（含 `SECRET_KEY`、`ENVIRONMENT`、`REGISTRATION_ENABLED` 等全部 Settings 字段，非 SECRET_KEY 特例）。
+2. **注册默认关闭**：`registration_enabled: bool = False`；`auth.register` 第一检查为 false → HTTP 403 `Registration is disabled`。
+3. **生产密钥校验**：`environment == production` 时 `secret_key` 不得为空 / `dev-only-change-me` / `dev-change-me` / 长度 < 32；失败信息不含密钥值。
+4. **Compose**：`ENVIRONMENT=production`；`REGISTRATION_ENABLED=${XHS_AIO_REGISTRATION_ENABLED:-false}`；`SECRET_KEY=${XHS_AIO_SECRET_KEY:?...}` 缺失即 config 失败。
+
+**验证**：默认仓前端 test/vue-tsc；有测试密钥时 compose config 成功、无密钥失败；`build xhs-all-in-one` 日志含 authRetry + config precedence/security + registration guard；无挂载 Gate3 临时容器黑盒（默认/过短密钥启动失败；注册 403；临时 true 可注册；false 后可 login）。**现网仍为 httpdows 旧镜像，未应用本 Gate 新镜像。** 初始化注册与 NAS 步骤留给 Gate 4。
+
+**下一批**：Gate 4 NAS HTTPS / DEPLOY_NAS / 运行栈切换授权；Gate 5 业务闭环。
+
 ## Gate 2 仓库收敛（2026-07-15）+ Gate 2-fix 文档校正
 
 **分叉事实**：默认仓 `/Users/shankluo/AI/Codex/imgxiugai` 与运行目录 `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows` 是**两套独立 Git 对象库**（不是 linked worktree）。共同祖先 `origin/main` @ `e421671`；默认侧 `01865de`→`5a365da`（submodule）；运行侧 `035d287`→`3a31516`（vendored + `api.ts` `_authRetry` 一行）。
@@ -24,7 +38,7 @@
 - 因此「源码补丁可复现」已验证；「全量无缓存镜像构建」仍待资源充足时补验。
 - 本地 commit `5de0a52` + Gate 2-fix 文档 commit，**未 push**。
 
-**下一批（未做）**：Gate 3 安全（关闭注册 / SECRET_KEY）；Gate 4 NAS HTTPS 与 DEPLOY_NAS；运行栈切到唯一源需单独授权；无缓存全量 build 补验。
+**下一批（部分完成）**：Gate 3 安全加固已在唯一源完成（见文首）；现网未切换。Gate 4 NAS HTTPS 与 DEPLOY_NAS；运行栈切到唯一源需单独授权。
 
 ## 小红书改走独立子平台 XHS_ALL_IN_ONE（2026-07-14）
 
@@ -32,7 +46,7 @@
 
 - **改动**：submodule `xhs-all-in-one`（固定 `93fbba2`）+ `deploy/docker-compose.yml` 服务 `xhs-all-in-one`（`${XHS_AIO_PORT:-7788}:8000`、数据卷隔离 `data/xhs_aio/`、无 depends_on）+ `frontend/src/App.vue` 卡片（`openXhs` → `window.open(location.hostname:7788)`）+ `deploy/.env.example`（`.env` 未改）。**修上游 bug（patch 放我们仓库，不动 submodule）**：`deploy/xhs-aio/Dockerfile`（`libgl1` + 构建期 `_authRetry` 守卫）、`deploy/xhs-aio/config.yaml`（开 `serve_static`）。现有 `xhs-resolver` 保留不动。
 - **已验证（本机）**：build 成功、容器 3s healthy、`/api/health` 200、根路径 200 + 前端 HTML；前端 `npm run build` 通过。**浏览器闭环已验证**：主前端 `http://localhost:8088` 点「打开小红书工作台 ↗」新标签开 `http://localhost:7788`，端口一致，health ok。**主前端视觉升级已验收**（已 commit：`5a365da` 等）。端口原定 8089 与本机旧栈冲突，改 7788。
-- **已知问题 / 待办**：① `SECRET_KEY`：YAML 覆盖 env，当前为固定开发默认密钥（公开/可伪造风险，Gate 3）；② 开放注册未关（Gate 3）；③ HTTPS 下 `location.protocol` 拼 7788 明文端口风险（Gate 4）；④ 运行栈尚未切到唯一代码源构建；⑤ 7788 登录：`_authRetry` 已由 Gate 2 构建期修复，现网 httpdows 镜像是否已含补丁取决于是否重建（本轮未重建）。
+- **已知问题 / 待办**：① Gate 3 已在**唯一源镜像构建层**修复 env 优先级、注册默认关、生产密钥校验——**现网 httpdows 容器尚未重建，仍可能是旧行为**；② HTTPS 下 `location.protocol` 拼 7788 明文端口风险（Gate 4）；③ 运行栈尚未切到唯一代码源构建；④ 7788 `_authRetry` 同理取决于现网是否用 Gate 2+ 镜像。
 
 ## 小红书搁置状态（2026-07-14）
 

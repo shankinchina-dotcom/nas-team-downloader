@@ -86,8 +86,11 @@ services:
     ports:
       - "${XHS_AIO_PORT:-7788}:8000"
     environment:
-      SECRET_KEY: ${XHS_AIO_SECRET_KEY:-dev-change-me}
-      # 上游 config 优先级 bug：env 被 yaml 压过，serve_static 只能靠此 override yaml 开启。
+      # Gate 3: 生产模式；注册默认关；密钥缺失即 compose 失败（无开发默认回退）。
+      ENVIRONMENT: production
+      REGISTRATION_ENABLED: ${XHS_AIO_REGISTRATION_ENABLED:-false}
+      SECRET_KEY: ${XHS_AIO_SECRET_KEY:?XHS_AIO_SECRET_KEY must be set}
+      # serve_static 仍靠 override yaml；SECRET_KEY 等字段由 Gate 3 补丁保证 env > YAML。
       CONFIG_FILE: /app/config/override.yaml
     volumes:
       - ./xhs-aio/config.yaml:/app/config/override.yaml:ro

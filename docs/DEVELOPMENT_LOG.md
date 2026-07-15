@@ -5,6 +5,25 @@
 
 ## 2026-07-15
 
+### Gate 3：XHS 注册与生产密钥配置加固（本地 commit，未 push，未动现网）
+
+**边界**：只改唯一源 `deploy/xhs-aio/Dockerfile`、`deploy/docker-compose.yml`、`deploy/.env.example`、三份 docs。**不改** submodule、httpdows、真实 `.env`/secrets/data、主栈容器。
+
+**补丁机制（Dockerfile Stage2，python 精确替换 + 命中断言）**：
+1. `backend/app/core/config.py`：增加 `registration_enabled: bool = False`；`get_settings` 从 `yaml_values` 丢弃 env 中已存在的同名字段再 `Settings(**filtered)`，实现 **env > YAML**；`environment==production` 时拒绝空/`dev-only-change-me`/`dev-change-me`/长度<32 的 `secret_key`（错误信息不含密钥）。
+2. `backend/app/api/auth.py`：`register()` 首查 `get_settings().registration_enabled`，false → 403 `Registration is disabled`；login/refresh/logout/me 不动。
+3. Compose：`ENVIRONMENT=production`；`REGISTRATION_ENABLED=${XHS_AIO_REGISTRATION_ENABLED:-false}`；`SECRET_KEY=${XHS_AIO_SECRET_KEY:?...}`。
+4. `.env.example`：说明密钥≥32、注册默认关、仅初始化时可临时 true 后必须改回。
+
+**验证摘要**（测试密钥为固定非敏感占位，非生产密钥）：
+- `git diff --check`；frontend test + vue-tsc。
+- 有 `XHS_AIO_SECRET_KEY` 时 compose config 成功；缺失时失败。
+- `compose build xhs-all-in-one`：日志含 authRetry / config precedence/security / registration guard。
+- 无挂载临时容器 `gate3-xhs-*`：production+默认密钥失败；过短密钥失败；合格密钥+registration=false → register 403；true 可注册；false 后 login 成功。验证后删除临时容器。
+- **现网 httpdows 栈仍运行旧镜像**；未切换、未迁移数据。
+
+**未做 / 留给 Gate 4+**：NAS 反代与 HTTPS 7788、DEPLOY_NAS 运维、现网重建、真实密钥写入、业务闭环。
+
 ### Gate 2-fix：校正 XHS 登录根因与构建验证边界（仅文档，本地 commit，未 push）
 
 **范围**：只改 `docs/PROJECT_STATE.md`、`docs/DEVELOPMENT_LOG.md`、`docs/XHS_STATUS.md`；不改代码/Dockerfile、不重跑 Docker build、不进 Gate 3、不碰 httpdows。

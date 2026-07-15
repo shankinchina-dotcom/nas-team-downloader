@@ -3,8 +3,8 @@
 > **任何 agent 做小红书相关工作，先读本文件。**
 > 详细流水账见 `docs/DEVELOPMENT_LOG.md`；全项目状态见 `docs/PROJECT_STATE.md`。
 
-**最后更新：** 2026-07-15（Gate 2-fix：校正 7788 登录根因与构建验证边界）
-**Git：** 默认仓 Gate 2 `5de0a52` + Gate 2-fix 文档 commit（本地，未 push）。视觉三文件已在 `5a365da`。
+**最后更新：** 2026-07-15（Gate 3：注册默认关 + env>YAML + 生产 SECRET_KEY 校验；未部署现网）
+**Git：** 默认仓 Gate 2/`2-fix` 之上再加 Gate 3 本地 commit（未 push）。现网 httpdows **未**用新镜像。
 
 ---
 
@@ -14,11 +14,12 @@
 |------|------|
 | 产品方向 | **改用独立子平台**：挂载 [cv-cat/XHS_ALL_IN_ONE](https://github.com/cv-cat/XHS_ALL_IN_ONE)（MIT，自带 x-s 签名 + 采集/下载），控制台加「小红书」卡片**新标签跳转**。旧的 XHS-Downloader 服务器端旁路已确认硬阻塞、不再作主路径 |
 | 代码源 | **唯一代码源** = `/Users/shankluo/AI/Codex/imgxiugai`；`httpdows` = deprecated runtime-only（独立对象库，禁止再写代码 commit） |
-| 代码接线 | submodule `93fbba2` + compose + 前端卡片 + `deploy/xhs-aio` 补丁层 **已完成** |
-| 已验证（本机） | build/health/点击闭环/视觉升级；Gate 2：**源码补丁可复现**（默认仓全量 build 成功；干净 clone 缓存 build 成功；无缓存 Stage1 补丁+前端成功，Stage2 apt OOM 待补验） |
-| 未做 | 生产 `SECRET_KEY` / 关闭开放注册（Gate 3）；NAS HTTPS 7788（Gate 4）；运行栈切到唯一源构建；业务闭环验收（Gate 5）；全量无缓存镜像构建补验 |
+| 代码接线 | submodule `93fbba2` + compose + 前端卡片 + `deploy/xhs-aio` 补丁层（含 Gate 2/3）**已完成** |
+| 安全（Gate 3 唯一源） | env>YAML；`registration_enabled` 默认 false→注册 403；production 禁止默认/过短 SECRET_KEY；compose 强制 `XHS_AIO_SECRET_KEY` |
+| 已验证 | Gate 2 补丁可复现；Gate 3 隔离容器黑盒（见 DEVELOPMENT_LOG）。**现网未切换** |
+| 未做 | NAS HTTPS/部署文档（Gate 4）；运行栈切唯一源+重建现网；业务闭环（Gate 5）；管理员首次注册操作手册 |
 | 版本 | **无 v0.4.0**；稳定线仍是 **v0.3.0**（不含小红书定版） |
-| 当前状态 | **代码源已收敛到默认仓；现网容器仍跑 httpdows，未本轮重建** |
+| 当前状态 | **唯一源已加固；现网 httpdows 仍为旧镜像，不得宣称已上线安全配置** |
 
 ---
 
@@ -34,7 +35,7 @@
 |------|------|
 | `.gitmodules` / `xhs-all-in-one/` | submodule，固定 commit `93fbba2` |
 | `deploy/docker-compose.yml` | 新增服务 `xhs-all-in-one`：`build.context ../xhs-all-in-one` + `dockerfile ../deploy/xhs-aio/Dockerfile`，`${XHS_AIO_PORT:-7788}:8000`，`CONFIG_FILE=/app/config/override.yaml`，卷隔离 `data/xhs_aio/`，healthcheck `/api/health`，无 depends_on |
-| `deploy/xhs-aio/Dockerfile` | **上游 Dockerfile 修正副本**：① `libgl1-mesa-glx`→`libgl1`；② Stage1 在 `COPY frontend` 后用 node 对 `src/lib/api.ts` 做确定性 `_authRetry` 替换（断言旧串恰 1 次）。context 仍是 submodule，**不改 submodule 文件** |
+| `deploy/xhs-aio/Dockerfile` | **上游 Dockerfile 修正副本**：① `libgl1`；② Stage1 `_authRetry`；③ Stage2 `config.py` env>YAML + `registration_enabled` + 生产密钥校验；④ Stage2 `auth.py` 注册 403。断言命中次数，**不改 submodule 文件** |
 | `deploy/xhs-aio/config.yaml` | **override 配置**（挂载到容器）：开 `frontend.serve_static: true`，绕过上游 config 优先级 bug（否则根路径 404） |
 | `deploy/.env.example` | `XHS_AIO_PORT=7788`、`XHS_AIO_SECRET_KEY`（`.env` 未改） |
 | `frontend/src/App.vue` | `openXhs()` → `window.open(location.hostname:7788)`；全宽「小红书 外部工具」卡片（`.xhs-external`，`.xhs-btn` 小红书红 CTA + `<PlatformIcon name="xhs">`）；`task-channels` 各 tab 加 `<PlatformIcon>` + 品牌色小圆点 |
@@ -44,17 +45,16 @@
 **关键点**：
 - 端口 **7788**（原定 8089 与本机旧 `nas-downloader-douyin` worktree 前端冲突）。跳转 URL 用 `location.hostname` 拼端口，本机/NAS 自适应，**无需前端环境变量注入**。
 - XHS_ALL_IN_ONE 无预发布镜像，**必须源码 build**；单容器 + SQLite，零外部依赖。AI 与小红书登录都是它 Web 界面里运行时配。
-- **上游/运行补丁（放我们仓库、随构建分发，不动 submodule 树）**：① Dockerfile 包名 `libgl1`；② 构建期 `api.ts` `refreshAccessToken` 加 `{ _authRetry: true }`（自运行仓 `3a31516` 迁回；**正式代码修复**，见下节）；③ override yaml 开 `serve_static`。
-- **`SECRET_KEY` 现状（事实，非无证据推断）**：上游 `config.py` 用 YAML 覆盖 env，compose 传入的 `SECRET_KEY` 不生效；进程实际使用固定开发默认密钥。风险是密钥公开、JWT 可伪造、Fernet 加密不安全。**单纯重建不会自动改变这个固定密钥**；若历史实例曾用过不同密钥，旧 token 才会失效，**目前无证据证明发生过密钥漂移**。Gate 3 处理。
-- 现有 `xhs-resolver` 服务**保留不动**（老板要求「其他不变」），后续清理另议。
+- **上游/运行补丁（放我们仓库、随构建分发，不动 submodule 树）**：① `libgl1`；② `_authRetry`（Gate 2）；③ **Gate 3** env>YAML、`registration_enabled`、生产 `SECRET_KEY` 启动校验、注册 403；④ override yaml 开 `serve_static`。
+- **`SECRET_KEY` / 注册（Gate 3 唯一源）**：compose 强制提供 `XHS_AIO_SECRET_KEY`；镜像在 production 拒绝默认/过短密钥；注册默认关。**现网 httpdows 未重建前仍可能是旧行为**。勿写无证据的「密钥漂移」。
+- 现有 `xhs-resolver` 服务**保留不动**，后续清理另议。
 
-**已验证（本机）**：build/health/根路径 HTML；8088→7788 点击闭环；主前端视觉 `5a365da`。Gate 2 构建边界见下节「构建验证」。
+**已验证（本机）**：业务点击闭环与视觉见历史记录；Gate 2/3 构建与隔离测试见 `DEVELOPMENT_LOG`。**未**宣称 NAS 已部署。
 
-**待做（不在 Gate 2）**：
-1. **生产 `SECRET_KEY` / 关闭开放注册**（Gate 3）。
-2. **NAS HTTPS 与 7788 入口**（Gate 4；`docs/DEPLOY_NAS.md` 本 Gate 未改）。
-3. **业务浏览器闭环**（Gate 5）。
-4. 全量无缓存镜像构建补验（资源充足时）。
+**待做**：
+1. **Gate 4**：NAS HTTPS、DEPLOY_NAS、运行栈切换与密钥/注册初始化运维步骤。
+2. **Gate 5**：业务浏览器闭环。
+3. 现网重建 xhs-all-in-one（须老板单独授权）。
 
 ---
 
