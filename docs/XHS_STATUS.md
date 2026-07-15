@@ -3,8 +3,8 @@
 > **任何 agent 做小红书相关工作，先读本文件。**
 > 详细流水账见 `docs/DEVELOPMENT_LOG.md`；全项目状态见 `docs/PROJECT_STATE.md`。
 
-**最后更新：** 2026-07-15（Gate 4 设计已批准，等待规格审阅；未部署现网）
-**Git：** 默认仓 Gate 3 之上新增 Gate 4 中文规格与进度收敛，等待本地文档 commit；现网 httpdows **未**用新镜像。
+**最后更新：** 2026-07-15（Gate 4 规格已批准，实施计划待执行；未部署现网）
+**Git：** 默认仓已提交 Gate 4 中文规格，实施计划等待本地 commit；现网 httpdows **未**用新镜像。
 
 ---
 
@@ -29,13 +29,14 @@
 - NAS 约束：原装 2GB、并发 1、移除废弃 `xhs-resolver`、按内存上限试运行；资源验收失败即停止上线。
 - 数据策略：旧 XHS 数据停机备份；新密钥配套全新数据目录，不做 SQLite 迁移或密文重加密。
 - 规格：`docs/superpowers/specs/2026-07-15-gate4-nas-path-ghcr-design.md`。
+- 计划：`docs/superpowers/plans/2026-07-15-gate4-nas-deployment.md`；老板授权 Codex 自审后自动推进 Gate 4A 至 4E。
 
 ### Next Owner
 
-- **当前轮到**：老板。
-- **当前任务**：审阅 Gate 4 规格文档。
-- **下一轮负责 Agent**：Codex。
-- **下一轮启动条件**：老板明确确认规格后编写实施计划；未确认前不进入 Gate 4A。
+- **当前轮到**：Codex。
+- **当前任务**：下发 Gate 4A 受控 fork 实现。
+- **下一轮负责 Agent**：Terra 高执行 Agent，Codex 主控审核。
+- **下一轮启动条件**：实施计划本地 commit 完成；不得跳过 Gate 4A 验证。
 
 ---
 

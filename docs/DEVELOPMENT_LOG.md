@@ -15,7 +15,11 @@
 
 **未执行**：未创建 fork、未改代码/CI、未发布 GHCR、未操作 `.env`/密钥/SQLite、未停止容器、未迁移数据、未部署 NAS、未修改 DSM/Cloudflare、未 push。
 
-**Next Owner**：老板审阅规格；明确确认后由 Codex 编写实施计划，不自动进入 Gate 4A。
+**后续授权**：老板确认规格，并授权 Codex 在子闸门完成后自审、自行放行下一闸门，使用子 Agent 持续推进到 NAS 部署。Cloudflare 不属于本次自动操作范围。
+
+**实施计划**：新增 `docs/superpowers/plans/2026-07-15-gate4-nas-deployment.md`，按 Gate 4A 至 4E 拆分 fork、主仓集成、私有 GHCR、Mac 切换、网页按钮闭环和 DS220+ 2GB 试运行；运行时未知 NAS 地址只允许在 Gate 4E 询问一次。
+
+**Next Owner**：Codex 下发 Gate 4A 给单个 Terra 高执行 Agent，完成后由 Codex 审核。
 
 ### Gate 3：XHS 注册与生产密钥配置加固（本地 commit，未 push，未动现网）
 
