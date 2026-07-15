@@ -1,10 +1,10 @@
 # 小红书（XHS）开发与问题状态
 
-> **任何 agent 做小红书相关工作，先读本文件。**  
+> **任何 agent 做小红书相关工作，先读本文件。**
 > 详细流水账见 `docs/DEVELOPMENT_LOG.md`；全项目状态见 `docs/PROJECT_STATE.md`。
 
-**最后更新：** 2026-07-14（独立子平台 XHS_ALL_IN_ONE 新标签跳转；本机验证通过：build + 起 + 界面 + health + 8088→7788 点击闭环 + 主前端品牌色/logo 视觉升级；端口 7788）  
-**Git：** 早期 XHS-Downloader 实现 `658f07b` 等已在 `origin/main`；子平台接线已在 `01865de` commit（未 push）；主前端视觉升级三文件（App.vue / styles.css / components/PlatformIcon.vue）**改动未 commit**（待与文档一起提交，须经老板授权）。
+**最后更新：** 2026-07-15（Gate 2：唯一代码源收敛；Dockerfile 构建期固化 `api.ts` `_authRetry`；文档纠正双仓分叉）
+**Git：** `origin/main` @ `e421671`；默认仓唯一源在 `01865de` / `5a365da` 之上再加 Gate 2 收敛 commit（本地，未 push）。视觉三文件已在 `5a365da` commit，**不是未提交**。
 
 ---
 
@@ -13,11 +13,12 @@
 | 维度 | 状态 |
 |------|------|
 | 产品方向 | **改用独立子平台**：挂载 [cv-cat/XHS_ALL_IN_ONE](https://github.com/cv-cat/XHS_ALL_IN_ONE)（MIT，自带 x-s 签名 + 采集/下载），控制台加「小红书」卡片**新标签跳转**。旧的 XHS-Downloader 服务器端旁路已确认硬阻塞、不再作主路径 |
-| 代码接线 | submodule + compose 服务 + 前端卡片 + 两处上游 bug 修正 **已完成** |
-| 已验证（本机） | build 成功、容器 healthy、`/api/health` 200、根路径 200 + 前端 HTML；**浏览器闭环通过**（8088 点按钮→7788 新标签，端口一致，health ok）；**主前端视觉升级已验收**（小红书红 CTA + 四平台品牌色 logo）；前端 `npm run build` 通过 |
-| 未做 | 生产 `SECRET_KEY`（config bug 致 env 不生效）；7788 偶发卡"验证登录状态"（浏览器侧 stale token，非代码 bug，见文末排查结论） |
+| 代码源 | **唯一代码源** = `/Users/shankluo/AI/Codex/imgxiugai`；`httpdows` = deprecated runtime-only（独立对象库，禁止再写代码 commit） |
+| 代码接线 | submodule `93fbba2` + compose + 前端卡片 + `deploy/xhs-aio` 补丁层 **已完成** |
+| 已验证（本机） | build/health/点击闭环/视觉升级；Gate 2：compose config + `build xhs-all-in-one` + 干净 clone 可复现补丁 |
+| 未做 | 生产 `SECRET_KEY` / 关闭开放注册（Gate 3）；NAS HTTPS 7788（Gate 4）；运行栈切到唯一源构建；业务闭环验收（Gate 5） |
 | 版本 | **无 v0.4.0**；稳定线仍是 **v0.3.0**（不含小红书定版） |
-| 当前状态 | **本机验证通过，点击闭环 + 生产 secret 待做** |
+| 当前状态 | **代码源已收敛到默认仓；现网容器仍跑 httpdows，未本轮重建** |
 
 ---
 
@@ -33,7 +34,7 @@
 |------|------|
 | `.gitmodules` / `xhs-all-in-one/` | submodule，固定 commit `93fbba2` |
 | `deploy/docker-compose.yml` | 新增服务 `xhs-all-in-one`：`build.context ../xhs-all-in-one` + `dockerfile ../deploy/xhs-aio/Dockerfile`，`${XHS_AIO_PORT:-7788}:8000`，`CONFIG_FILE=/app/config/override.yaml`，卷隔离 `data/xhs_aio/`，healthcheck `/api/health`，无 depends_on |
-| `deploy/xhs-aio/Dockerfile` | **上游 Dockerfile 修正副本**：`libgl1-mesa-glx`→`libgl1`（Debian trixie 已移除旧名，apt exit 100）。context 仍是 submodule |
+| `deploy/xhs-aio/Dockerfile` | **上游 Dockerfile 修正副本**：① `libgl1-mesa-glx`→`libgl1`；② Stage1 在 `COPY frontend` 后用 node 对 `src/lib/api.ts` 做确定性 `_authRetry` 替换（断言旧串恰 1 次）。context 仍是 submodule，**不改 submodule 文件** |
 | `deploy/xhs-aio/config.yaml` | **override 配置**（挂载到容器）：开 `frontend.serve_static: true`，绕过上游 config 优先级 bug（否则根路径 404） |
 | `deploy/.env.example` | `XHS_AIO_PORT=7788`、`XHS_AIO_SECRET_KEY`（`.env` 未改） |
 | `frontend/src/App.vue` | `openXhs()` → `window.open(location.hostname:7788)`；全宽「小红书 外部工具」卡片（`.xhs-external`，`.xhs-btn` 小红书红 CTA + `<PlatformIcon name="xhs">`）；`task-channels` 各 tab 加 `<PlatformIcon>` + 品牌色小圆点 |
@@ -43,14 +44,16 @@
 **关键点**：
 - 端口 **7788**（原定 8089 与本机旧 `nas-downloader-douyin` worktree 前端冲突）。跳转 URL 用 `location.hostname` 拼端口，本机/NAS 自适应，**无需前端环境变量注入**。
 - XHS_ALL_IN_ONE 无预发布镜像，**必须源码 build**；单容器 + SQLite，零外部依赖。AI 与小红书登录都是它 Web 界面里运行时配。
-- **两处上游 bug（patch 放我们仓库、随 GitHub 分发，不动 submodule）**：① Dockerfile 包名 `libgl1-mesa-glx`→`libgl1`；② `config.py` 用 `Settings(**yaml_values)` 让 yaml 压过 env，故 `serve_static` 只能靠 override yaml 开启，且 `SECRET_KEY` env 同理被吞（生产隐患）。
+- **上游/运行补丁（放我们仓库、随构建分发，不动 submodule 树）**：① Dockerfile 包名 `libgl1`；② 构建期 `api.ts` `refreshAccessToken` 加 `{ _authRetry: true }`（自运行仓 `3a31516` 迁回）；③ override yaml 开 `serve_static`。`config.py` 仍用 yaml 压 env → `SECRET_KEY` env 可能被吞（Gate 3）。
 - 现有 `xhs-resolver` 服务**保留不动**（老板要求「其他不变」），后续清理另议。
 
-**已验证（本机，隔离 project `xhs-aio-verify`，未碰主栈/SQLite）**：build 成功 → 容器 3s healthy → `/api/health` 200 `{"status":"ok","service":"spider-xhs"}` → **根路径 200 + 前端 HTML**（`Spider_XHS Operations`）。
+**已验证（本机）**：build/health/根路径 HTML；8088→7788 点击闭环；主前端视觉 `5a365da`；Gate 2 干净 clone 构建日志含 `authRetry patch applied (1 hit)`。
 
-**待做**：
-1. **生产 `SECRET_KEY`**：受 config bug 影响 env 不生效，NAS 上线前需另解（gitignore 的 override yaml 写生产 secret，或给上游提 bug）。
-2. **7788 打开偶发卡"验证登录状态"**：非代码 bug，系浏览器侧 localStorage 残留旧 `spider_xhs_refresh_token`；清 localStorage 或无痕窗口即可。详见下方「7788 登录卡死排查结论」。
+**待做（不在 Gate 2）**：
+1. **生产 `SECRET_KEY` / 关闭开放注册**（Gate 3）。
+2. **NAS HTTPS 与 7788 入口**（Gate 4；`docs/DEPLOY_NAS.md` 本 Gate 未改）。
+3. **业务浏览器闭环**（Gate 5）。
+4. 用户侧 7788 偶发卡登录：仍可先清 localStorage / 无痕窗口（见下文）。
 
 ---
 
@@ -59,19 +62,18 @@
 **现象**：主前端点「打开小红书工作台 ↗」新标签开 `http://localhost:7788`，页面卡在"验证登录状态…"不进登录/注册页，不报错、不超时、无跳转。
 
 **排查与排除**（均已实测，非猜测）：
-- **前端请求链**：`frontend/src/lib/api.ts` 响应拦截器 `_authRetry` 守卫本来就在（132/142/173 行），`refreshAccessToken` 带 `_authRetry:true`，401 时正确 reject；`use-auth.ts` 的 `bootstrap()` 有 try/catch，异常时 `clearAuthTokens()` 并 `emit({status:"anonymous"})` → 落登录页。**不会无限递归死循环。**
-- **服务端**：`/api/auth/me`（无 token→401）、`/api/auth/refresh`（空 body→422、garbage→500）均 <10ms 返回；无重定向；CORS 头齐全；API 相对 `/api`，**没写死端口**。健康检查 `/api/health` 正常。
-- **已下发 bundle**：含 `_authRetry` 守卫 ×3 与 `验证登录状态`/`登录已过期`/`spider_xhs_refresh_token` 文案 → 运行的是**当前正确构建**，守卫未丢。
+- **前端请求链**：响应拦截器对 401 有 `_authRetry` 守卫；`use-auth` bootstrap 异常会清 token。主因仍是 **stale refresh token**，不是服务端死循环。
+- **运行仓曾补**：`refreshAccessToken` 的 `http.post("/auth/refresh", …)` 增加 `{ _authRetry: true }`，避免 refresh 自身再进 401 重试。**默认仓 submodule 无此行**；Gate 2 已在 `deploy/xhs-aio/Dockerfile` 构建期确定性应用（不改 submodule）。
+- **服务端**：`/api/auth/me`、`/api/auth/refresh` 均快速返回；API 相对 `/api`。
 
-**根因**：浏览器侧 localStorage 残留 **旧 `spider_xhs_refresh_token`**（过期或密钥漂移致验签失败）→ `bootstrapAuth()` 走到 refresh 分支后卡在 `checking` 态。**属会话恢复问题，不是 API 或服务端 bug。**
+**根因**：浏览器侧 localStorage 残留 **旧 `spider_xhs_refresh_token`**（过期或密钥漂移致验签失败）→ bootstrap 卡在 `checking`。**属会话恢复问题**。
 
-**促成因素**：上游 `config.py` 用 `Settings(**yaml_values)` 把 yaml 值压过 env，使 `SECRET_KEY` env 不生效（compose 里设的 `SECRET_KEY` 被忽略，实际用 dev 默认）。**重建/重启容器后有效密钥漂移**，会让之前登录存的 refresh token 集体验签失败——这是旧 token 失效被放大的技术原因。
+**促成因素**：`SECRET_KEY` env 被 yaml 压过（开发默认密钥 + 重建后 token 集体失效）。属 Gate 3。
 
-**处置（本轮未改 7788 代码）**：
-- 用户侧：开 7788 → F12 → Application → 清 Local Storage（或开无痕窗口）→ 立即进登录/注册页。
-- 生产上线前建议：修 `config.py` 优先级让 `SECRET_KEY` env 生效，避免重建后旧 token 再次集体失效；或在前端 `bootstrapAuth` 给 refresh 请求加超时/abort，使挂起不能冻结整个登录态。
-
-**教训（给下一 agent）**：7788 卡"验证登录状态"**先查浏览器 localStorage / 无痕窗口**，不要直接改 `api.ts` 拦截器（守卫本来就在）。本次一度误判"拦截器缺 `_authRetry` 致死循环"，经读源码与实测 bundle 已纠正。
+**处置**：
+- 用户侧：清 Local Storage 或无痕窗口。
+- 代码侧（Gate 2 已做）：唯一源构建镜像必含 refresh 请求 `_authRetry`。
+- 生产上线前（Gate 3）：关注册、固定生产密钥并使 env 生效。
 
 ---
 
@@ -196,6 +198,6 @@
 
 ## 红线
 
-- 不提交、不打印 Cookie / `.env`。  
-- 不 force-push / 不打 tag / 不发 Release，除非老板明确授权。  
-- 运行中勿直接打开 `data/app.db`。  
+- 不提交、不打印 Cookie / `.env`。
+- 不 force-push / 不打 tag / 不发 Release，除非老板明确授权。
+- 运行中勿直接打开 `data/app.db`。

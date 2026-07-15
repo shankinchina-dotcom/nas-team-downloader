@@ -1,7 +1,27 @@
 # Development Log
 
-> **小红书开发与问题专档：[`docs/XHS_STATUS.md`](./XHS_STATUS.md)**  
+> **小红书开发与问题专档：[`docs/XHS_STATUS.md`](./XHS_STATUS.md)**
 > 代码地图、失败证据、下一 agent 步骤以专档为准；本日志保留时间线流水。
+
+## 2026-07-15
+
+### Gate 2：仓库收敛唯一代码源 + 固化 XHS `_authRetry`（本地 commit，未 push）
+
+**分叉事实**：`imgxiugai` 与 `httpdows` 为两套独立对象库（非 linked worktree）。共同 base `e421671`；默认仓 submodule 路径 `01865de`→`5a365da`；运行仓 vendored + `api.ts` 补丁 `035d287`→`3a31516`。对象库分离不表示无法迁提交，但因管理方式不同**不应直接 merge**。
+
+**决定与边界**：
+- 唯一代码源 = `/Users/shankluo/AI/Codex/imgxiugai`。
+- httpdows = deprecated runtime-only；禁止再写代码 commit；data/secrets/.env 仍挂在该路径，本 Gate **未迁移、未读密钥**。
+- **未** stop/recreate 现网容器；**未** push；**未**进 Gate 3/4。
+
+**改动文件**：
+- `deploy/xhs-aio/Dockerfile`：Stage1 在 `COPY frontend/` 后、`npm run build` 前，用现有 `node` 对 `src/lib/api.ts` 精确替换 `refreshAccessToken` 的 post 调用，注入 `, { _authRetry: true } as never`；断言旧串命中恰 1 次，结果含 `{ _authRetry: true }`，否则 build 失败。不扩大 context、不改 submodule。
+- `AGENTS.md`：删除「同一 Git 仓库 pull 即可同步」；写明唯一源 / httpdows 定位与数据不迁移。
+- `docs/PROJECT_STATE.md`、`docs/XHS_STATUS.md`、本文件：分叉事实、补丁归属、验证、过期状态修正（视觉文件已在 `5a365da`）。
+
+**验证**（详见 Gate 2 回报）：`git diff --check`；`frontend` npm test + vue-tsc；`compose config`；`compose build xhs-all-in-one`（日志 `authRetry patch applied (1 hit)`）；`/private/tmp` 临时干净 clone + `submodule update --init` + config + build。
+
+**未做**：开放注册、SECRET_KEY、HTTPS 7788、`DEPLOY_NAS.md`、运行栈切换、push/tag。
 
 ## 2026-07-14
 
@@ -47,11 +67,11 @@
 - **处置**：本轮未改 7788 代码（避免误改放大问题）。用户侧清 localStorage / 无痕窗口开 7788 即可进登录页。
 - **附**：上游 `config.py` 用 `Settings(**yaml_values)` 压过 env 的 bug（`SECRET_KEY` env 不生效）是旧 token 集体失效的**促成因素**——重建/重启后密钥漂移会让之前登录存的 refresh token 验签失败。生产上线前仍须修（gitignore override yaml 写生产 secret，或给上游提 bug）。
 
-**未 commit/push**：视觉升级三文件（`App.vue` / `styles.css` / `components/PlatformIcon.vue`）改动尚未 commit，待与本文档一起提交（须经老板授权）。
+**Git 状态（事后校对）**：视觉升级三文件已在默认仓 `5a365da` 提交；运行仓对应 `3a31516`（另含 `api.ts` 补丁）。旧文「未 commit」已过期。
 
 ### 小红书 0/5 根因定位完成 + 搁置
 
-**容器运行路径发现**：`docker inspect` 显示容器 bind mount 源是 `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/`，不是工作目录。运行时文件（cookie/secrets）必须写到 httpdows 路径。已写入 `AGENTS.md`「容器运行路径」段。
+**容器运行路径发现**：`docker inspect` 显示容器 bind mount 源是 `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/`，不是默认工作目录。运行时文件（cookie/secrets）必须写到 httpdows 路径。说明见 `AGENTS.md`「唯一代码源与运行目录」（Gate 2 已纠正「同一仓库」误述）。
 
 **cookie 解密成功**：从老板当前 Chrome 会话解密 15 条 `.xiaohongshu.com` 域 cookie（含 HttpOnly 的 `web_session`），用 macOS Keychain + PBKDF2 + AES-128-CBC 解密，写入 `httpdows/deploy/secrets/xhs_cookie`。
 

@@ -8,14 +8,17 @@
 - `docs/`: operator notes and API notes.
 - `data/`: runtime SQLite database and downloads. This directory is ignored and must not be committed.
 
-## 容器运行路径（重要，先读）
+## 唯一代码源与运行目录（重要，先读）
 
-**Docker 容器实际从 grok worktree `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/` 运行，不是默认工作目录 `/Users/shankluo/AI/Codex/imgxiugai/`。**
+**唯一代码源（canonical）：** `/Users/shankluo/AI/Codex/imgxiugai`
+所有功能、文档、submodule 与 Docker 构建定义以本目录 Git 仓库为准。`git commit` / 审查 / 将来 push 只在这里做。
 
-- 容器（`xhs-resolver`、`backend` 等）的 bind mount 源指向 `httpdows/` 下的 `deploy/secrets`、`data` 等。用 `docker inspect <容器名> --format '{{range .Mounts}}{{.Type}}: {{.Source}} -> {{.Destination}}{{println}}{{end}}'` 可确认实际挂载源。
-- **运行时文件（cookie、secrets、`.env`、`data/`）必须写到 `httpdows/` 路径，否则容器读不到。** 写到默认工作目录的 `deploy/secrets/` 不会生效。
-- 代码和文档改动在任一 worktree 做都可以（同一 git 仓库），commit/push 后另一 worktree `git pull` 同步。
-- 踩坑记录（2026-07-14）：排查小红书时 cookie 写到了工作目录，但容器读的是 httpdows 路径，导致一直用旧 cookie，浪费多轮排查。
+**过渡运行目录（deprecated runtime-only）：** `/Users/shankluo/.grok/worktrees/codex-imgxiugai/httpdows/`
+- 这是**独立 Git 对象库**，**不是**本仓库的 linked worktree；历史曾与默认仓分叉（submodule vs vendored `xhs-all-in-one`）。
+- **禁止**在 httpdows 继续产生代码 commit、改业务源码、或把它当第二主线。
+- 当前 Docker 主栈仍可能从该目录的 compose 启动：bind mount 源指向 `httpdows/` 下的 `deploy/secrets`、`data` 等。用 `docker inspect <容器名> --format '{{range .Mounts}}{{.Type}}: {{.Source}} -> {{.Destination}}{{println}}{{end}}'` 可确认。
+- **`data/`、`deploy/secrets/`、`deploy/.env` 暂时仍由 httpdows 运行栈持有，不得迁移**（除非老板在当前闸门单独授权）。写到默认仓 `deploy/secrets/` 不会被现网容器读到。
+- 踩坑记录（2026-07-14）：cookie 写到默认仓路径而容器读 httpdows，导致一直用旧 cookie。
 
 ## Startup Routine For Any AI Worker
 
@@ -25,7 +28,7 @@ Before making changes, read these files in order:
 2. `docs/PROJECT_STATE.md`
 3. `docs/DEVELOPMENT_LOG.md`
 4. `docs/GITHUB_SYNC.md`
-5. **`docs/XHS_STATUS.md`（小红书专用：代码地图、问题记录、失败证据、下一 agent 步骤）**  
+5. **`docs/XHS_STATUS.md`（小红书专用：代码地图、问题记录、失败证据、下一 agent 步骤）**
    — 凡涉及小红书 / XHS / xhs-resolver / XHS-Downloader，**必须先读此文件**，不要只在长日志里搜关键词。
 
 Then run a non-mutating status check:
