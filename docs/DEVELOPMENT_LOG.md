@@ -5,7 +5,22 @@
 
 ## 2026-07-15
 
-### Gate 2：仓库收敛唯一代码源 + 固化 XHS `_authRetry`（本地 commit，未 push）
+### Gate 2-fix：校正 XHS 登录根因与构建验证边界（仅文档，本地 commit，未 push）
+
+**范围**：只改 `docs/PROJECT_STATE.md`、`docs/DEVELOPMENT_LOG.md`、`docs/XHS_STATUS.md`；不改代码/Dockerfile、不重跑 Docker build、不进 Gate 3、不碰 httpdows。
+
+**登录根因校正**（废除「7788 登录卡死非代码 bug」）：
+- 触发条件：stale/无效 refresh token。
+- 代码缺陷：`refreshAccessToken` 请求缺少 `_authRetry` 时，401 会再次进入刷新逻辑形成递归。
+- 清 localStorage 仅为用户侧临时规避；Gate 2 Dockerfile 构建期补丁是正式代码修复。
+
+**`SECRET_KEY` 表述校正**（废除「重建后 token 集体失效 / 密钥漂移」无证据结论）：
+- YAML 覆盖 env；当前固定开发默认密钥；风险为公开密钥、JWT 可伪造、Fernet 不安全。
+- 单纯重建不会自动改变该固定密钥；历史不同密钥导致旧 token 失效**无证据**。
+
+**构建验证如实记录**：默认仓全量 build 成功；干净 clone 缓存 build 成功；无缓存 Stage1 补丁+前端成功、Stage2 apt OOM；源码补丁可复现已验证，全量无缓存镜像构建待补验。
+
+### Gate 2：仓库收敛唯一代码源 + 固化 XHS `_authRetry`（本地 commit `5de0a52`，未 push）
 
 **分叉事实**：`imgxiugai` 与 `httpdows` 为两套独立对象库（非 linked worktree）。共同 base `e421671`；默认仓 submodule 路径 `01865de`→`5a365da`；运行仓 vendored + `api.ts` 补丁 `035d287`→`3a31516`。对象库分离不表示无法迁提交，但因管理方式不同**不应直接 merge**。
 
@@ -15,13 +30,17 @@
 - **未** stop/recreate 现网容器；**未** push；**未**进 Gate 3/4。
 
 **改动文件**：
-- `deploy/xhs-aio/Dockerfile`：Stage1 在 `COPY frontend/` 后、`npm run build` 前，用现有 `node` 对 `src/lib/api.ts` 精确替换 `refreshAccessToken` 的 post 调用，注入 `, { _authRetry: true } as never`；断言旧串命中恰 1 次，结果含 `{ _authRetry: true }`，否则 build 失败。不扩大 context、不改 submodule。
+- `deploy/xhs-aio/Dockerfile`：Stage1 在 `COPY frontend/` 后、`npm run build` 前，用现有 `node` 对 `src/lib/api.ts` 精确替换 `refreshAccessToken` 的 post 调用，注入 `, { _authRetry: true } as never`；断言旧串命中恰 1 次，结果含 `{ _authRetry: true }`，否则 build 失败。不扩大 context、不改 submodule。此为 **`_authRetry` 缺失代码缺陷的正式修复**。
 - `AGENTS.md`：删除「同一 Git 仓库 pull 即可同步」；写明唯一源 / httpdows 定位与数据不迁移。
-- `docs/PROJECT_STATE.md`、`docs/XHS_STATUS.md`、本文件：分叉事实、补丁归属、验证、过期状态修正（视觉文件已在 `5a365da`）。
+- 三份 docs（后由 Gate 2-fix 再校正表述）。
 
-**验证**（详见 Gate 2 回报）：`git diff --check`；`frontend` npm test + vue-tsc；`compose config`；`compose build xhs-all-in-one`（日志 `authRetry patch applied (1 hit)`）；`/private/tmp` 临时干净 clone + `submodule update --init` + config + build。
+**验证（边界）**：
+- 默认仓：`git diff --check`；frontend test + vue-tsc；`compose config`；`compose build xhs-all-in-one` **成功**（`authRetry patch applied (1 hit)`）。
+- 干净 clone `/private/tmp/nas-team-downloader-gate2-clean`：submodule init 成功；config 成功；**缓存 build 成功**。
+- 干净 clone **无缓存** build：Stage1 补丁+前端 **成功**；Stage2 apt-get **cannot allocate memory**。
+- 「源码补丁可复现」已验证；「全量无缓存镜像构建」待补验。
 
-**未做**：开放注册、SECRET_KEY、HTTPS 7788、`DEPLOY_NAS.md`、运行栈切换、push/tag。
+**未做**：开放注册、SECRET_KEY 硬化、HTTPS 7788、`DEPLOY_NAS.md`、运行栈切换、push/tag。
 
 ## 2026-07-14
 
@@ -46,7 +65,7 @@
 
 **待办 / 未做**：
 - **前端卡片点击→新标签跳转的浏览器闭环**未做：运行中的主栈前端在 httpdows worktree、不含本轮改动；需先同步改动到该 worktree + `git submodule update --init xhs-all-in-one` 并重建 frontend，才能真实点击验收。
-- **生产 `SECRET_KEY` 隐患**：受同一 config bug 影响，`SECRET_KEY` env 当前被 default.yaml 的 `dev-only-change-me` 压过、**不生效**。本机验证无碍；NAS 上线前需另解（gitignore 的 override yaml 写生产 secret，或给上游提 bug）。
+- **生产 `SECRET_KEY` 隐患**：YAML 优先级覆盖 env，当前实际使用固定开发默认密钥（不生效 env）。风险是密钥公开、JWT 可伪造、Fernet 不安全；单纯重建不会自动改变该固定密钥。NAS 上线前由 Gate 3 处理。
 - 验证容器（project `xhs-aio-verify`，端口 7788）暂留供浏览器查看界面，收尾时 `down`。
 
 **未 commit/push**。
@@ -60,14 +79,15 @@
 - `frontend/src/styles.css`：新增 `.xhs-btn`、`.plat-dot`、`.task-channels button.active` 品牌色描边。
 - 已同步 httpdows 运行栈 + 重建 frontend 容器（deploy-frontend-1，新 bundle 含四平台色 + `PlatformIcon` + `xhs-btn`）。老板 `Cmd+Shift+R` 硬刷 `http://localhost:8088` 验收通过。
 
-**7788「一直在验证登录状态」排查结论（非代码 bug）**：
+**7788「一直在验证登录状态」排查（2026-07-14 初记；Gate 2-fix 校正定性）**：
 - 现象：点「打开小红书工作台 ↗」新标签开 7788，卡在"验证登录状态"不进登录页。
-- 多轮排查**排除**：① 前端请求链——`api.ts` 拦截器 `_authRetry` 守卫本来就在（132/142/173 行），`use-auth.ts` 的 `bootstrap()` 有 try/catch，401 会 `clearAuthTokens` → 落登录页，不会死循环；② 服务端——三个认证接口（`/auth/me` 无 token→401、空 body→422、`/auth/refresh` 传 garbage→500）均 <10ms 返回，无重定向，CORS 头齐全，API 相对 `/api` 没写死端口；③ 已下发的 bundle 含 `_authRetry` 守卫与 `验证登录状态`/`登录已过期` 文案（运行的是正确构建，守卫未丢）。
-- **根因**：浏览器侧 localStorage 残留 `spider_xhs_refresh_token`（旧 token，过期/密钥漂移致验签失败）→ 前端 bootstrap 走到 refresh 分支卡在 `checking` 态。属**会话恢复**问题，非 API/服务端 bug。
-- **处置**：本轮未改 7788 代码（避免误改放大问题）。用户侧清 localStorage / 无痕窗口开 7788 即可进登录页。
-- **附**：上游 `config.py` 用 `Settings(**yaml_values)` 压过 env 的 bug（`SECRET_KEY` env 不生效）是旧 token 集体失效的**促成因素**——重建/重启后密钥漂移会让之前登录存的 refresh token 验签失败。生产上线前仍须修（gitignore override yaml 写生产 secret，或给上游提 bug）。
+- **触发条件**：localStorage 中 stale/无效 `spider_xhs_refresh_token`。
+- **代码缺陷**：`refreshAccessToken` 对 `/auth/refresh` 未带 `{ _authRetry: true }` 时，401 拦截器会再次进入刷新逻辑，形成递归，页面卡在 checking。（初记曾误判为「非代码 bug / 纯会话恢复」，**已废止**。）
+- **用户侧临时规避**：清 localStorage / 无痕窗口。
+- **正式修复**：运行仓 `3a31516` 手改；Gate 2 默认仓 `deploy/xhs-aio/Dockerfile` 构建期确定性补丁（`5de0a52`）。
+- **`SECRET_KEY`**：YAML 覆盖 env，当前固定开发默认密钥（公开/可伪造风险）。**不得**归因「重建后密钥漂移导致 token 集体失效」——无证据；单纯重建不改变该固定密钥。
 
-**Git 状态（事后校对）**：视觉升级三文件已在默认仓 `5a365da` 提交；运行仓对应 `3a31516`（另含 `api.ts` 补丁）。旧文「未 commit」已过期。
+**Git 状态（事后校对）**：视觉升级三文件已在默认仓 `5a365da` 提交；运行仓对应 `3a31516`（另含 `api.ts` 补丁）。
 
 ### 小红书 0/5 根因定位完成 + 搁置
 
