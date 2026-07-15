@@ -3,8 +3,8 @@
 > **任何 agent 做小红书相关工作，先读本文件。**
 > 详细流水账见 `docs/DEVELOPMENT_LOG.md`；全项目状态见 `docs/PROJECT_STATE.md`。
 
-**最后更新：** 2026-07-15（Gate 4 规格已批准，实施计划待执行；未部署现网）
-**Git：** 默认仓已提交 Gate 4 中文规格，实施计划等待本地 commit；现网 httpdows **未**用新镜像。
+**最后更新：** 2026-07-15（Gate 4A fork 实现已 push，等待独立复核；未部署现网）
+**Git：** 主仓功能分支 `codex/gate4-nas-deployment`；fork 分支 `codex/gate4-base-path` @ `f3044c7` 已 push；主仓 submodule 指针未提交。现网 httpdows **未**用新镜像。
 
 ---
 
@@ -30,13 +30,14 @@
 - 数据策略：旧 XHS 数据停机备份；新密钥配套全新数据目录，不做 SQLite 迁移或密文重加密。
 - 规格：`docs/superpowers/specs/2026-07-15-gate4-nas-path-ghcr-design.md`。
 - 计划：`docs/superpowers/plans/2026-07-15-gate4-nas-deployment.md`；老板授权 Codex 自审后自动推进 Gate 4A 至 4E。
+- Gate 4A：fork 源码实现完成并 push；后端 139 passed、前端两种 base build 通过。独立复核因额度交接中止，尚未批准。
 
 ### Next Owner
 
-- **当前轮到**：Codex。
-- **当前任务**：下发 Gate 4A 受控 fork 实现。
-- **下一轮负责 Agent**：Terra 高执行 Agent，Codex 主控审核。
-- **下一轮启动条件**：实施计划本地 commit 完成；不得跳过 Gate 4A 验证。
+- **当前轮到**：下一任 Codex 主控。
+- **当前任务**：只读复核 fork commit `93fbba2..f3044c7`，不得重复实现。
+- **下一轮负责 Agent**：单个 Sol 高审查 Agent，完成后立即释放。
+- **下一轮启动条件**：复核无 Critical/Important 后，才更新主仓 submodule URL/指针并开始 Gate 4B。
 
 ---
 

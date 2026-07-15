@@ -4,7 +4,7 @@
 > 含：代码文件地图、关键 commit、5 条 live 失败证据、下一 agent 排查步骤。
 > 不要只在本文或 `DEVELOPMENT_LOG` 里「扫一眼」——小红书开发与问题记录以 `XHS_STATUS.md` 为准。
 
-## Gate 4：规格已批准，实施计划待执行（2026-07-15）
+## Gate 4：Gate 4A 已实现，等待独立复核（2026-07-15，额度交接）
 
 **已确认设计**：同域名 `/xhs/`；DSM 整域名反代到主前端 `8088`，项目 Nginx 分流；受控 fork 固化 Gate 2/3 与基础路径支持；私有 GHCR 双架构镜像；DS220+ 原装 2GB 按并发 1 的限制模式试运行；旧 XHS 数据停机备份，新密钥使用全新 XHS 数据目录，不做数据库迁移。
 
@@ -12,14 +12,23 @@
 
 **实施计划**：`docs/superpowers/plans/2026-07-15-gate4-nas-deployment.md`。老板已授权 Codex 在每个子闸门完成后自审并自动放行下一闸门，使用单个边界明确的执行 Agent，目标推进到 DS220+ 试运行部署。
 
-**当前边界**：仅完成设计与中文规格，尚未创建 fork、修改业务代码/CI、发布镜像、写真实密钥、停止容器、迁移数据、部署 NAS 或修改 DSM/Cloudflare。
+**Gate 4A 实现状态**：
+
+- 受控 fork：`https://github.com/shankinchina-dotcom/XHS_ALL_IN_ONE`（公开上游 fork；私有要求仅适用于后续 GHCR 镜像）。
+- fork 分支：`codex/gate4-base-path`，commit `f3044c754851c28d986d73e48ca8fee53f1a29dd`，**已 push**。
+- 实现：root 与 `/xhs/` 双路径；浏览器 API/媒体 URL 前缀；`_authRetry`；env>YAML；注册默认关闭；production `SECRET_KEY` 校验。
+- 执行 Agent 证据：后端 `139 passed`；前端根路径和 `VITE_BASE_PATH=/xhs/` 两次构建通过；`git diff --check` 通过。
+- 已知边界：上游 `package-lock.json` 在当前 npm 11 下缺少 `react-is`，`npm ci` 失败；Agent 使用 `npm install --package-lock=false` 构建，未修改 lockfile。独立 Sol 高审查因额度交接被主动停止，**没有审查报告，Gate 4A 尚未批准**。
+- 隔离主仓分支：`codex/gate4-nas-deployment`；当前故意保留 `M xhs-all-in-one`，尚未提交 submodule 指针，不得误当工作区干净。
+
+**当前边界**：只完成并推送 fork 实现；尚未批准/集成 submodule，未修改主仓业务代码/CI，未发布镜像，未写真实密钥，未停止容器、迁移数据、部署 NAS 或修改 DSM/Cloudflare。
 
 ### Next Owner
 
-- **当前轮到**：Codex。
-- **当前任务**：执行 Gate 4A 受控 fork，不进入 Gate 4B 直至自审通过。
-- **下一轮负责 Agent**：Terra 高执行 Agent，Codex 主控审核。
-- **下一轮启动条件**：实施计划本地 commit 完成；Cloudflare 仍不在自动授权范围。
+- **当前轮到**：下一任 Codex 主控。
+- **当前任务**：重新生成 `93fbba2..f3044c7` 审查包，完成 Gate 4A 独立复核；不得重复实现 Gate 4A。
+- **下一轮负责 Agent**：单个 Sol 高只读审查 Agent，完成即释放。
+- **下一轮启动条件**：先执行 `git -C xhs-all-in-one fetch controlled codex/gate4-base-path`，审查 fork commit；只有复核无 Critical/Important 才能更新 submodule 指针并进入 Gate 4B。
 
 ## Gate 3：XHS 安全加固（2026-07-15，本地 commit，未部署现网）
 

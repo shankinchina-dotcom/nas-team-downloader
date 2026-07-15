@@ -5,6 +5,22 @@
 
 ## 2026-07-15
 
+### Gate 4A：受控 fork 实现完成，独立审查因额度交接停止
+
+**执行目录**：主仓隔离 worktree `.worktrees/gate4-nas-deployment`；XHS submodule 分支 `codex/gate4-base-path`。未在 `httpdows` 写代码。
+
+**远端事实**：创建 `https://github.com/shankinchina-dotcom/XHS_ALL_IN_ONE` 受控 fork；公开仓库的 GitHub fork 只能保持公开。分支 `codex/gate4-base-path` 已 push，commit `f3044c754851c28d986d73e48ca8fee53f1a29dd`。
+
+**实现摘要**：新增前端 `base-path.ts` 与后端 `urls.py`；Vite/Router/Axios/原生 fetch 支持 root 和 `/xhs/`；媒体与导出 URL 生产者/消费者使用公开路径函数；Gate 2 `_authRetry` 与 Gate 3 env>YAML、注册默认关、生产密钥校验迁入正式源码。
+
+**TDD/验证证据**：RED 为 8 failed + 126 passed；GREEN 为 `tests/backend` 139 passed；根路径和 `/xhs/` 前端构建均通过；硬编码扫描无输出；`git diff --check` 通过。上游 lockfile 在 npm 11 下缺少 `react-is`，故 `npm ci` 未通过；执行 Agent 用 `npm install --package-lock=false` 完成不改锁文件的构建。
+
+**审查状态**：Terra 高执行 Agent已完成并释放。Sol 高只读审查已启动，但老板要求低额度立即交接，因此审查 Agent 被关闭，未生成 `/private/tmp/gate4a-review-report.md`。Gate 4A **未获 Codex 审核通过**，不得直接进入 Gate 4B。
+
+**未执行**：未提交主仓 submodule 指针、未改 Nginx/Compose/主前端入口、未创建 CI/GHCR、未操作 data/secrets/.env/SQLite、未停止或重建容器、未部署 NAS/DSM/Cloudflare。
+
+**下一 Agent 首步**：读取四份启动文档和 Gate 4 规格/计划，检出 `codex/gate4-nas-deployment`，重新生成 `93fbba2..f3044c7` review package，派一个 Sol 高只读 Agent完成 Gate 4A 复核。不要重派实现 Agent。
+
 ### Gate 4：同域名路径、私有 GHCR 与 DS220+ 2GB 试运行设计
 
 **老板已确认**：`/xhs/` 同域名路径；受控 fork；旧 XHS 数据备份后使用全新数据目录；私有 GHCR + NAS 只读 Token；DS220+ 原装 2GB 采用并发 1 的限制试运行模式。
